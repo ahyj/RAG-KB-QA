@@ -16,13 +16,14 @@ hiredis==2.3.2
 # 认证
 python-jose[cryptography]==3.3.0
 passlib[bcrypt]==1.7.4
+bcrypt==4.2.1
 python-multipart==0.0.12
 
 # LLM & AI
 langchain==0.3.13
 langchain-community==0.3.13
 langchain-openai==0.2.14
-openai==1.55.0
+openai>=1.58.1
 
 # 文档处理
 python-docx==1.1.2
@@ -46,4 +47,3 @@ jieba==0.42.1
 # 测试
 pytest==8.3.3
 pytest-asyncio==0.24.0
-httpx==0.27.2

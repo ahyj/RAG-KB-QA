@@ -1,13 +1,51 @@
 """
 RAG-KB-QA 企业知识库问答系统 - FastAPI 应用入口
 """
+import logging
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from app.core.database import init_db, async_session_factory
+from app.core.init_admin import init_admin_user
+from app.api import auth
+
+# 配置日志
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """
+    应用生命周期管理
+
+    启动时：初始化数据库、创建管理员账号
+    关闭时：清理资源
+    """
+    logger.info("🚀 RAG-KB-QA 服务启动中...")
+
+    # 初始化数据库表
+    await init_db()
+    logger.info("✅ 数据库表初始化完成")
+
+    # 初始化管理员账号
+    async with async_session_factory() as db:
+        await init_admin_user(db)
+    logger.info("✅ 管理员账号检查完成")
+
+    yield  # 应用运行中...
+
+    logger.info("👋 RAG-KB-QA 服务关闭")
+
 
 app = FastAPI(
     title="RAG-KB-QA",
-    description="企业级 RAG 知识库问答系统",
-    version="0.1.0",
+    description="企业级 RAG 知识库问答系统 - 支持知识库管理、智能问答、多用户会话",
+    version="0.2.0",
+    lifespan=lifespan,
 )
 
 # CORS 跨域配置（开发环境允许前端 Vite 开发服务器访问）
@@ -19,11 +57,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# 注册 API 路由
+app.include_router(auth.router)
+
 
 @app.get("/")
 async def root():
     """根路径 - 健康检查"""
-    return {"message": "RAG-KB-QA 服务运行中", "version": "0.1.0"}
+    return {"message": "RAG-KB-QA 服务运行中", "version": "0.2.0"}
 
 
 @app.get("/health")
