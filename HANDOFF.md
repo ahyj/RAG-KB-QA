@@ -10,12 +10,16 @@
 
 用户上传知识库文档（PDF/Word/TXT/Markdown/HTML），系统自动分段、向量化存入数据库；用户提问时，系统从知识库检索相关内容，用 DeepSeek 大模型生成带原文引用的回答，类似 ChatGPT 但基于企业自己的知识库。
 
+---
+
 ## 二、用户是谁 & 怎么沟通
 
 - **用户是产品经理，完全不懂技术** — 不要用技术术语
 - **任何技术决策必须由你来提供多个方案**，用通俗语言解释利弊，**由用户做最终决定**，不能代劳
 - **任何文件创建/修改/删除前，必须先向用户说明并获得明确同意**
 - 用户描述需求时用语不专业，要以产品经理思维理解意图
+
+---
 
 ## 三、当前进度总览
 
@@ -26,10 +30,18 @@
 | 阶段3 | 知识库管理（文档解析+分段+向量化） | ✅ 完成 | v0.3.0 |
 | 阶段4 | 问答核心（检索+重排序+流式生成） | ✅ 完成 | v0.4.0 |
 | 阶段5 | 会话管理（对话CRUD+历史+多轮） | ✅ 完成 | v0.5.0 |
-| 阶段6 | 性能优化（缓存+查询重写+索引） | ⏳ 待开始 | - |
-| 阶段7 | 最终完善（前端+联调+文档） | ⏳ 待开始 | - |
+| 阶段6 | 性能优化（缓存+查询重写+索引） | ✅ 完成 | v0.6.0 |
+| 阶段7 | 前端开发（Vue3+页面+联调） | ✅ 完成 | v0.7.0 |
 
-**当前状态**：后端 API 全部完成，49个测试全部通过。前端（Vue 3 + Element Plus）尚未开始。
+**近期修复**：
+- 修复知识库列表接口 404（前后端路径不匹配）
+- 新增文档上传查重（同名文档拒绝上传，返回 409）
+- 新增项目一键启动/停止脚本（start.sh / stop.sh）
+- docs/ 目录加入 .gitignore（示例文档不纳入版本管理）
+
+**当前状态**：项目主体已全部完成。后端 API + 前端页面均可正常运行，49 个测试全部通过。
+
+---
 
 ## 四、技术栈速览
 
@@ -37,13 +49,15 @@
 |----|------|----------|
 | 后端 | Python FastAPI | 异步，app入口在 `backend/app/main.py` |
 | 数据库 | PostgreSQL + pgvector | 业务数据和向量存在同一数据库 |
-| 缓存 | Redis | 安装了但阶段6才真正用 |
+| 缓存 | Redis | **阶段6已启用**，语义缓存+会话缓存 |
 | LLM | DeepSeek `deepseek-chat` | API Key 在 `.env` 里 |
 | Embedding | 百炼 `text-embedding-v1` | **1536维**（不是1024！），API Key 在 `.env` |
 | Rerank | 百炼 `gte-rerank-v2` | **当前返回403（权限问题），代码已做降级处理** |
-| 前端 | Vue 3 + Element Plus | **还没开始写** |
+| 前端 | Vue 3 + Element Plus | **阶段7已完成**，5个页面全部实现 |
 | 部署 | Docker Compose | `docker/docker-compose.yml` |
 | 版本管理 | Git + Gitee | 仓库 `ahyj159654/RAG-KB-QA` |
+
+---
 
 ## 五、关键文件地图
 
@@ -51,6 +65,10 @@
 RAG问答/
 ├── CLAUDE.md              ← 项目规范文档（必读！）
 ├── HANDOFF.md             ← 本文件
+├── README.md              ← 项目说明（给非技术人员看）
+├── start.sh               ← 一键启动脚本（Docker→后端→前端）
+├── stop.sh                ← 一键停止脚本（关闭所有服务）
+├── .gitignore             ← 含 docs/ 排除规则
 ├── backend/
 │   ├── .env               ← API Key + 数据库密码（敏感！）
 │   ├── requirements.txt   ← Python 依赖
@@ -59,27 +77,29 @@ RAG问答/
 │   │   ├── api/           ← API 路由层
 │   │   │   ├── auth.py           ← 注册/登录/改密
 │   │   │   ├── knowledge.py      ← 文档上传/列表/删除
-│   │   │   ├── qa.py             ← 问答 /ask /stream
-│   │   │   └── conversations.py  ← 会话 CRUD + 会话内问答
+│   │   │   ├── qa.py             ← 问答 /ask /stream（含缓存保存）
+│   │   │   └── conversations.py  ← 会话 CRUD + 会话内问答（含缓存）
 │   │   ├── core/
 │   │   │   ├── config.py   ← 所有配置（环境变量）
-│   │   │   ├── database.py ← 数据库连接/初始化
+│   │   │   ├── database.py ← 数据库连接/初始化（含阶段6新增索引）
 │   │   │   ├── security.py ← JWT + 密码哈希
 │   │   │   ├── auth_deps.py← get_current_user / require_admin
 │   │   │   └── init_admin.py← admin/123456 自动创建
 │   │   ├── models/         ← 数据模型
 │   │   │   ├── user.py            ← User (admin/user角色)
-│   │   │   ├── document.py        ← Document + DocumentChunk (含向量)
-│   │   │   └── conversation.py    ← Conversation + Message
+│   │   │   ├── document.py        ← Document + DocumentChunk (含向量，含新索引)
+│   │   │   └── conversation.py    ← Conversation + Message (含新索引)
 │   │   ├── schemas/        ← Pydantic 请求/响应模型
+│   │   │   └── qa.py             ← 含 from_cache 字段
 │   │   └── services/       ← 业务逻辑层
 │   │       ├── document_parser.py    ← PDF/Word/TXT/MD/HTML 解析
 │   │       ├── embedding_service.py  ← 百炼 Embedding API
 │   │       ├── knowledge_service.py  ← 分段+文档处理Pipeline
 │   │       ├── search_service.py     ← 混合检索(向量+BM25+RRF)
 │   │       ├── rerank_service.py     ← 重排序(当前403，已降级)
-│   │       ├── llm_service.py        ← DeepSeek 流式/非流式
-│   │       ├── rag_pipeline.py       ← RAG 编排器
+│   │       ├── llm_service.py        ← DeepSeek + 查询重写
+│   │       ├── rag_pipeline.py       ← RAG 编排器（含缓存+重写）
+│   │       ├── cache_service.py      ← Redis 语义缓存（阶段6新增）
 │   │       └── conversation_service.py← 会话+消息管理
 │   ├── tests/
 │   │   ├── conftest.py         ← pytest 配置（共享client等）
@@ -88,12 +108,58 @@ RAG问答/
 │   │   ├── test_qa.py          ← 8个测试
 │   │   └── test_conversations.py← 12个测试
 │   └── uploads/                ← 上传的文档存放处
-├── frontend/                   ← Vue 3前端（空骨架，未开发）
+├── frontend/                   ← **Vue 3 前端（阶段7完成）**
+│   ├── package.json
+│   ├── vite.config.js          ← Vite 配置（含 /api 代理到 8000）
+│   └── src/
+│       ├── main.js             ← 入口：挂载 ElementPlus + Pinia + Router
+│       ├── App.vue
+│       ├── router/index.js     ← 路由+登录守卫
+│       ├── stores/user.js      ← 用户状态（Pinia）
+│       ├── api/                ← 后端接口封装
+│       │   ├── index.js        ← Axios 实例（Token注入+401拦截）
+│       │   ├── auth.js         ← 登录/注册/改密 API
+│       │   ├── knowledge.js    ← 文档上传/列表/删除 API
+│       │   ├── qa.js           ← 问答（非流式+流式SSE）API
+│       │   └── conversations.js← 会话 CRUD + 会话内问答 API
+│       ├── components/
+│       │   └── AppLayout.vue   ← 侧边栏布局（导航+用户菜单+改密）
+│       └── views/
+│           ├── Login.vue       ← 登录页
+│           ├── Register.vue    ← 注册页
+│           ├── Knowledge.vue   ← 知识库管理（上传/列表/删除/分页）
+│           ├── QA.vue          ← 智能问答（SSE流式+Markdown+引用+缓存标识）
+│           ├── Conversations.vue← 会话列表（新建/重命名/删除/分页）
+│           └── ConversationDetail.vue← 会话详情（多轮对话+流式气泡）
+├── docs/
+│   └── sample-documents/       ← 示例知识库文档（6种格式8份文件）
+│       ├── 员工手册.txt             ← TXT：入职/考勤/假期/薪酬
+│       ├── 信息安全管理制度.txt     ← TXT：密码/数据/网络/安全事件
+│       ├── 费用报销管理办法.txt     ← TXT：差旅/报销/审批
+│       ├── 项目管理制度.md          ← Markdown：项目立项/执行/考核
+│       ├── 会议纪要模板.html        ← HTML：Q3产品规划会议纪要
+│       ├── 产品目录与价格表.xlsx    ← Excel：12款产品+价格说明
+│       ├── 智能客服系统V3_产品需求文档.docx ← Word：完整PRD
+│       └── 2026年度培训计划报告.pdf ← PDF：含页眉页脚+表格
 └── docker/
     └── docker-compose.yml      ← PostgreSQL+pgvector + Redis
 ```
 
+---
+
 ## 六、开发和测试命令
+
+### 一键启动/停止
+
+```bash
+# 启动整个项目（Docker → 后端 → 前端）
+bash start.sh
+
+# 停止所有服务
+bash stop.sh
+```
+
+### 后端
 
 ```bash
 # 进入项目目录
@@ -101,6 +167,9 @@ cd "e:/developProject/VSCode/RAG问答"
 
 # 激活虚拟环境（位于项目根目录 .venv）
 .venv/Scripts/activate
+
+# 启动后端（开发模式）
+PYTHONUTF8=1 PYTHONPATH="e:/developProject/VSCode/RAG问答/backend" .venv/Scripts/python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
 # 跑全部测试（从项目根运行）
 PYTHONUTF8=1 .venv/Scripts/python.exe -m pytest backend/tests/ -v
@@ -116,6 +185,39 @@ PYTHONUTF8=1 PYTHONPATH="e:/developProject/VSCode/RAG问答/backend" .venv/Scrip
 ```
 
 **重要：** 测试必须从项目根目录 `e:/developProject/VSCode/RAG问答` 运行，PYTHONPATH 需要指向 backend 目录。
+
+### 前端
+
+```bash
+# 进入前端目录
+cd "e:/developProject/VSCode/RAG问答/frontend"
+
+# 安装依赖（首次）
+npm install
+
+# 启动开发服务器（浏览器打开 http://localhost:3000）
+npm run dev
+
+# 生产构建
+npm run build
+```
+
+前端开发服务器会自动把 `/api` 请求代理到后端 `http://localhost:8000`（配置在 `vite.config.js` 里）。
+
+### Docker
+
+```bash
+# 启动数据库和缓存
+docker compose -f docker/docker-compose.yml up -d
+
+# 查看运行状态
+docker ps
+
+# 停止
+docker compose -f docker/docker-compose.yml down
+```
+
+---
 
 ## 七、踩过的坑（绝对不要再踩）
 
@@ -159,30 +261,65 @@ PYTHONUTF8=1 PYTHONPATH="e:/developProject/VSCode/RAG问答/backend" .venv/Scrip
 - **问题**：异步 session 中访问未预加载的关系（如 `conv.messages`）会触发懒加载查询，导致 `MissingGreenlet` 错误
 - **解决**：用 `selectinload()` 预加载关联数据
 
-## 八、下一步：阶段6 计划
+### 坑10：数据库加索引后 create_all 不会更新已有表（阶段6新增）
+- **问题**：SQLAlchemy 的 `create_all` 只能创建新表，对已有表加索引无效
+- **解决**：在 `database.py` 的 `init_db()` 中用 `CREATE INDEX IF NOT EXISTS` 手动创建索引，确保幂等
 
-阶段6 需要做这些事（按优先级）：
+### 坑11：Redis KEYS 命令在生产环境有性能风险（阶段6新增）
+- **问题**：`cache_service.py` 中用 `KEYS rag:cache:*` 遍历所有缓存条目，大数据量下会阻塞 Redis
+- **现状**：当前缓存量小，可接受。后续用户多了建议改用 `SCAN` 命令
 
-1. **Redis 语义缓存**：相似问题直接返回缓存答案，减少 API 调用成本
-2. **数据库索引优化**：给常用查询字段加索引，提升检索速度
-3. **查询重写**：用 LLM 把用户口语化问题转成更精准的检索查询
-4. **前端开发**：Vue 3 + Element Plus，实现知识库管理页面、问答页面、会话列表页面
+### 坑12：前端 SSE 解析中引用 JSON 和文本数据混在同一个 data 流里（阶段7新增）
+- **问题**：后端 SSE 推送引用数据时格式为 `data: [{...}]`，前端如果先匹配 `data:` 前缀就把 JSON 当成了回答文本显示
+- **解决**：先尝试 `JSON.parse`，成功且是数组则当引用处理，失败才当文本追加到回答
 
-**开始前需要做的事：**
-- 确保 Docker 容器在运行（`docker compose -f docker/docker-compose.yml up -d`）
-- 确保 `.env` 里的 API Key 有效
-- 跑一次全部测试确认环境正常
+### 坑13：axios 手动设置 multipart/form-data header（阶段7新增）
+- **问题**：上传文件时手动设置 `Content-Type: multipart/form-data` 缺少 boundary 参数，后端无法解析
+- **解决**：删掉手动设置，让 axios/浏览器自动添加正确的 Content-Type 含 boundary
 
-## 九、Git 仓库信息
+### 坑14：前端 API 路径与后端路由不匹配（阶段7修复）
+- **问题**：`knowledge.js` 中获取文档列表调用 `/knowledge`，但后端路由是 `/api/knowledge/list`，导致 404 Not Found
+- **解决**：前端改为 `/knowledge/list`，与后端 `@router.get("/list")` 一致
+
+### 坑15：重启后端才能加载新代码
+- **问题**：修改 Python 代码后，如果不重启 uvicorn，旧代码仍在内存中运行，改动不生效
+- **教训**：每次修改后端代码后必须重启后端进程。如果不确定，用 `--reload` 参数启动可自动重载
+
+---
+
+## 八、Agent 说明
+
+CLAUDE.md 中提到的 code-reviewer、tester、version-manager、doc-writer 并不是独立存在的子代理类型。实际开发中是通过 **general-purpose Agent** 临时扮演这些角色来完成审查、测试、版本管理任务的。使用时给 general-purpose Agent 指定对应的审查/测试/版本管理 prompt 即可。
+
+三步走流程（代码审查→测试→版本管理）是必须遵守的，但执行方式是手动调用通用 Agent。
+
+---
+
+## 九、后续可以做什么
+
+项目主体功能已全部完成，以下是可选的改进方向：
+
+1. **前端体验优化**：添加 Element Plus 中文语言包、美化空状态和加载骨架
+2. **Rerank 权限修复**：联系百炼开通 `gte-rerank-v2` 权限，去掉降级逻辑
+3. **Redis 优化**：将 `KEYS *` 改为 `SCAN` 迭代，避免大数据量性能问题
+4. **移动端适配**：前端加响应式布局，支持手机浏览器访问
+5. **监控与日志**：加 API 调用统计、缓存命中率监控
+6. **文档增强**：补充 API 文档和用户使用手册
+
+---
+
+## 十、Git 仓库信息
 
 - **平台**：Gitee
 - **仓库**：`ahyj159654/RAG-KB-QA`
 - **远程地址**：`https://gitee.com/ahyj159654/RAG-KB-QA.git`
 - **当前分支**：`master`
-- **最新 tag**：`v0.5.0`
-- **最新 commit**：`3a8fd3c`
+- **最新 tag**：`v0.7.0`
+- **最新 commit**：`ed860f7`
 
-## 十、API Key 信息
+---
+
+## 十一、API Key 信息
 
 | Key | 用途 | 状态 |
 |-----|------|------|

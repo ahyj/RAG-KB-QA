@@ -43,3 +43,6 @@ backend/uploads/
 # Logs
 logs/
 *.log
+
+# Docs (generated sample documents)
+docs/

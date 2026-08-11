@@ -18,6 +18,7 @@ from app.services.knowledge_service import (
     get_document_detail,
     get_document_chunks,
     delete_document,
+    get_document_by_filename,
 )
 from app.schemas.document import (
     DocumentInfoResponse,
@@ -82,6 +83,14 @@ async def upload_document(
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail=f"文件大小超过限制 ({settings.MAX_UPLOAD_SIZE_MB}MB)",
+        )
+
+    # 检查是否已存在同名文档
+    existing = await get_document_by_filename(file.filename, db)
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"文档「{file.filename}」已存在，请勿重复上传",
         )
 
     # 生成唯一文件名并保存

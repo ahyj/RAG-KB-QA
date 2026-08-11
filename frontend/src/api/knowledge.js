@@ -7,6 +7,6 @@ export const knowledgeApi = {
     return api.post('/knowledge/upload', formData)
   },
   list: (page = 1, pageSize = 20) =>
-    api.get('/knowledge', { params: { page, page_size: pageSize } }),
+    api.get('/knowledge/list', { params: { page, page_size: pageSize } }),
   delete: (id) => api.delete(`/knowledge/${id}`),
 }

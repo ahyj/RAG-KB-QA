@@ -195,6 +195,20 @@ async def get_document_list(
     return list(documents), total
 
 
+async def get_document_by_filename(
+    filename: str,
+    db: AsyncSession,
+) -> Optional[Document]:
+    """按文件名查找文档（用于上传查重，排除已失败的文档）"""
+    result = await db.execute(
+        select(Document).where(
+            Document.filename == filename,
+            Document.status != DocumentStatus.FAILED,
+        )
+    )
+    return result.scalar_one_or_none()
+
+
 async def get_document_detail(
     document_id: int,
     db: AsyncSession,
