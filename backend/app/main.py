@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.database import init_db, async_session_factory, enable_pgvector
 from app.core.init_admin import init_admin_user
-from app.api import auth, knowledge, qa
+from app.api import auth, knowledge, qa, conversations
 
 # 配置日志
 logging.basicConfig(
@@ -56,7 +56,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="RAG-KB-QA",
     description="企业级 RAG 知识库问答系统 - 支持知识库管理、智能问答、多用户会话",
-    version="0.3.0",
+    version="0.5.0",
     lifespan=lifespan,
 )
 
@@ -73,6 +73,7 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(knowledge.router)
 app.include_router(qa.router)
+app.include_router(conversations.router)
 
 
 @app.get("/")
