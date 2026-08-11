@@ -1,0 +1,38 @@
+version: '3.8'
+
+services:
+  # PostgreSQL 数据库（含 pgvector 向量扩展）
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: ragkb-postgres
+    environment:
+      POSTGRES_USER: ragbkb
+      POSTGRES_PASSWORD: ragbkb123
+      POSTGRES_DB: rag_kb_qa
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ragbkb -d rag_kb_qa"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis 缓存
+  redis:
+    image: redis:7-alpine
+    container_name: ragkb-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
+  redis_data:
