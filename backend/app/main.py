@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.database import init_db, async_session_factory, enable_pgvector
 from app.core.init_admin import init_admin_user
-from app.api import auth, knowledge
+from app.api import auth, knowledge, qa
 
 # 配置日志
 logging.basicConfig(
@@ -72,6 +72,7 @@ app.add_middleware(
 # 注册 API 路由
 app.include_router(auth.router)
 app.include_router(knowledge.router)
+app.include_router(qa.router)
 
 
 @app.get("/")
