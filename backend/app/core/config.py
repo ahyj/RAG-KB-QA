@@ -3,8 +3,13 @@
 
 通过 pydantic-settings 自动从 .env 文件和环境变量中加载配置
 """
+import os
 from pydantic_settings import BaseSettings
 from functools import lru_cache
+
+# 计算 .env 文件的绝对路径（确保无论从哪里运行都能找到）
+# config.py 在 backend/app/core/ 下，需要向上3级到 backend/
+_BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 class Settings(BaseSettings):
@@ -46,14 +51,14 @@ class Settings(BaseSettings):
     DASHSCOPE_RERANK_MODEL: str = "gte-rerank-v2"
 
     # 向量配置
-    VECTOR_DIMENSION: int = 1024  # text-embedding-v1 的向量维度
+    VECTOR_DIMENSION: int = 1536  # text-embedding-v1 实际返回 1536 维向量
 
     # 文档上传配置
     MAX_UPLOAD_SIZE_MB: int = 50
     UPLOAD_DIR: str = "uploads"
 
     class Config:
-        env_file = ".env"
+        env_file = os.path.join(_BACKEND_DIR, ".env")
         env_file_encoding = "utf-8"
         # 允许读取环境变量（.env 文件中的变量会覆盖默认值）
 

@@ -73,6 +73,18 @@ async def init_db():
         await conn.run_sync(Base.metadata.create_all)
 
 
+async def enable_pgvector():
+    """
+    启用 pgvector 向量扩展
+
+    在应用启动时调用，确保向量功能可用
+    """
+    from sqlalchemy import text
+
+    async with engine.begin() as conn:
+        await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+
+
 async def close_db():
     """关闭数据库连接"""
     await engine.dispose()

@@ -5,9 +5,9 @@ import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.core.database import init_db, async_session_factory
+from app.core.database import init_db, async_session_factory, enable_pgvector
 from app.core.init_admin import init_admin_user
-from app.api import auth
+from app.api import auth, knowledge
 
 # 配置日志
 logging.basicConfig(
@@ -22,10 +22,17 @@ async def lifespan(app: FastAPI):
     """
     应用生命周期管理
 
-    启动时：初始化数据库、创建管理员账号
+    启动时：启用 pgvector 扩展、初始化数据库表、创建管理员账号
     关闭时：清理资源
     """
     logger.info("🚀 RAG-KB-QA 服务启动中...")
+
+    # 导入所有模型（必须在 init_db 之前，确保表被识别）
+    import app.models  # noqa: F401
+
+    # 启用 pgvector 向量扩展
+    await enable_pgvector()
+    logger.info("✅ pgvector 扩展已启用")
 
     # 初始化数据库表
     await init_db()
@@ -33,7 +40,12 @@ async def lifespan(app: FastAPI):
 
     # 初始化管理员账号
     async with async_session_factory() as db:
-        await init_admin_user(db)
+        try:
+            await init_admin_user(db)
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            raise
     logger.info("✅ 管理员账号检查完成")
 
     yield  # 应用运行中...
@@ -44,7 +56,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="RAG-KB-QA",
     description="企业级 RAG 知识库问答系统 - 支持知识库管理、智能问答、多用户会话",
-    version="0.2.0",
+    version="0.3.0",
     lifespan=lifespan,
 )
 
@@ -59,12 +71,13 @@ app.add_middleware(
 
 # 注册 API 路由
 app.include_router(auth.router)
+app.include_router(knowledge.router)
 
 
 @app.get("/")
 async def root():
     """根路径 - 健康检查"""
-    return {"message": "RAG-KB-QA 服务运行中", "version": "0.2.0"}
+    return {"message": "RAG-KB-QA 服务运行中", "version": "0.3.0"}
 
 
 @app.get("/health")
