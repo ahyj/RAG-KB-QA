@@ -37,6 +37,57 @@ PROMPT_TEMPLATE = """## 参考资料
 
 请根据以上参考资料回答问题："""
 
+# 查询重写系统提示词（将口语化问题转为精准检索关键词）
+REWRITE_SYSTEM_PROMPT = """你是一个搜索查询优化助手。用户会用口语化的方式提问，你的任务是把这些问题改写成更适合知识库检索的关键词。
+
+改写规则：
+1. 去掉口语化的铺垫（如"我想问一下"、"上次那个"、"帮我查查"等）
+2. 保留核心概念和关键实体，补充可能的同义词
+3. 如果问题涉及多个方面，拆成几个关键词用空格分隔
+4. 输出只包含改写后的查询文本，不要加任何解释、标点或换行
+5. 用中文输出，长度控制在30字以内
+
+示例：
+- 输入："那个关于年假的规定是怎么说的来着？" → 输出："年假 规定 政策 带薪休假"
+- 输入："员工请假需要什么流程" → 输出："员工请假 流程 审批 申请"
+- 输入："公司对加班有什么补贴政策" → 输出："加班 补贴 政策 加班费 加班工资"
+"""
+
+
+async def rewrite_query(question: str) -> str:
+    """
+    将用户口语化问题改写为更适合检索的查询关键词
+
+    每次问答前调用，用 DeepSeek 将口语化问题转为精准搜索词，
+    提升向量检索和 BM25 关键词检索的命中率。
+
+    Args:
+        question: 用户原始问题（可能包含口语化表达）
+
+    Returns:
+        改写后的查询文本（纯关键词，长度控制在30字以内）
+    """
+    client = get_client()
+
+    try:
+        response = await client.chat.completions.create(
+            model=DEEPSEEK_MODEL,
+            messages=[
+                {"role": "system", "content": REWRITE_SYSTEM_PROMPT},
+                {"role": "user", "content": question},
+            ],
+            temperature=0.3,   # 低温度，确保输出稳定
+            max_tokens=50,     # 查询词很短，不需要太多token
+        )
+        rewritten = response.choices[0].message.content.strip()
+        logger.info(f"查询重写: '{question[:50]}...' → '{rewritten}'")
+        return rewritten if rewritten else question
+
+    except Exception as e:
+        # 重写失败时降级：直接用原始问题检索
+        logger.warning(f"查询重写失败，使用原始问题检索: {e}")
+        return question
+
 
 def build_context(chunks: List[dict]) -> str:
     """

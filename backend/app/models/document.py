@@ -46,17 +46,18 @@ class Document(Base):
     file_type: Mapped[str] = mapped_column(String(20), nullable=False)
     file_size: Mapped[int] = mapped_column(Integer, default=0)
     file_path: Mapped[str] = mapped_column(String(500), nullable=False)
+    chunk_count: Mapped[int] = mapped_column(Integer, default=0)
+    uploader_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id"), nullable=False, index=True
+    )
     status: Mapped[DocumentStatus] = mapped_column(
         SQLEnum(DocumentStatus),
         default=DocumentStatus.UPLOADED,
         nullable=False,
-    )
-    chunk_count: Mapped[int] = mapped_column(Integer, default=0)
-    uploader_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("users.id"), nullable=False
+        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
+        DateTime(timezone=True), server_default=func.now(), index=True
     )
 
     # 关联关系

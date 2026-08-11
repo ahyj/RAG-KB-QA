@@ -42,6 +42,7 @@ async def ask_question(
         search_results=[
             SearchResultResponse(**s) for s in result["search_results"]
         ],
+        from_cache=result.get("from_cache", False),
     )
 
 
@@ -75,8 +76,13 @@ async def ask_stream(
                 yield f"event: citations\ndata: {citations_data}\n\n"
 
             # 步骤3：流式生成回答
+            full_answer = ""
             async for token in pipeline.generate(req.question):
+                full_answer += token
                 yield f"data: {token}\n\n"
+
+            # 步骤4：保存语义缓存（相似问题下次直接命中）
+            await pipeline.save_cache(req.question, full_answer)
 
             # 完成标记
             yield "data: [DONE]\n\n"

@@ -65,12 +65,22 @@ async def get_db() -> AsyncSession:
 
 async def init_db():
     """
-    初始化数据库 - 创建所有表
+    初始化数据库 - 创建所有表 + 性能索引
 
-    在应用启动时调用，确保所有模型对应的表都已存在
+    在应用启动时调用，确保所有模型对应的表都已存在，
+    并创建阶段6新增的查询性能索引（使用 IF NOT EXISTS 确保幂等）
     """
+    from sqlalchemy import text
+
     async with engine.begin() as conn:
+        # 创建所有表（新表）
         await conn.run_sync(Base.metadata.create_all)
+        # 创建阶段6新增的性能索引（对已有表安全，不存在则创建）
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_documents_uploader_id ON documents(uploader_id)"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_documents_status ON documents(status)"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_documents_created_at ON documents(created_at)"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_conversations_updated_at ON conversations(updated_at)"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_messages_created_at ON messages(created_at)"))
 
 
 async def enable_pgvector():

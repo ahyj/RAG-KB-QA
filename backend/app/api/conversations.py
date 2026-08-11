@@ -35,6 +35,7 @@ from app.services.conversation_service import (
     auto_title_from_question,
 )
 from app.services.rag_pipeline import RAGPipeline
+from app.services.cache_service import search_cache, save_to_cache
 from app.services.llm_service import (
     get_client,
     SYSTEM_PROMPT,
@@ -180,21 +181,49 @@ async def ask_in_conversation(
         conversation_id, MessageRole.USER, req.question, db
     )
 
-    # 2. 获取对话历史
+    # 2. 获取对话历史（当前问题刚保存，取之前的）
     history = await get_conversation_history(conversation_id, db)
 
-    # 3. RAG 检索
+    # 3. 检查语义缓存（有对话历史上下文的简单问题优先查缓存）
+    cached = await search_cache(req.question)
+    if cached:
+        # 缓存命中：直接使用缓存答案
+        citation_dicts = cached.get("citations", [])
+        ai_msg = await save_message(
+            conversation_id,
+            MessageRole.ASSISTANT,
+            cached["answer"],
+            db,
+            citations=citation_dicts,
+        )
+        await db.commit()
+        return ConversationAskResponse(
+            answer=cached["answer"],
+            citations=[
+                CitationInfo(
+                    index=c.get("index", i + 1),
+                    filename=c.get("filename", ""),
+                    document_id=c.get("document_id"),
+                    chunk_id=c.get("chunk_id"),
+                    content_summary=c.get("content_summary", ""),
+                )
+                for i, c in enumerate(citation_dicts)
+            ],
+            message_id=ai_msg.id,
+        )
+
+    # 4. RAG 检索 + 生成回答（缓存未命中时走正常流程）
     pipeline = RAGPipeline(db)
     chunks = await pipeline.search(req.question)
 
-    # 4. 生成回答（带对话历史）
+    # 5. 生成回答（带对话历史）
     answer, citations = await _generate_with_history(
         question=req.question,
         chunks=chunks,
         history=history,
     )
 
-    # 5. 保存 AI 回答
+    # 6. 保存 AI 回答
     citation_dicts = [dict(c) for c in citations]
     ai_msg = await save_message(
         conversation_id,
@@ -254,6 +283,37 @@ async def stream_in_conversation(
             # 保存用户问题
             await save_message(conversation_id, MessageRole.USER, req.question, db)
 
+            # 检查语义缓存
+            cached = await search_cache(req.question)
+            if cached:
+                # 缓存命中：直接推送缓存的回答
+                full_answer = cached["answer"]
+                citation_dicts = cached.get("citations", [])
+
+                # 逐字推送（模拟流式效果）
+                chunk_size = 5
+                for i in range(0, len(full_answer), chunk_size):
+                    yield f"data: {full_answer[i:i+chunk_size]}\n\n"
+
+                # 推送引用
+                if citation_dicts:
+                    citations_json = json.dumps(citation_dicts, ensure_ascii=False)
+                    yield f"event: citations\ndata: {citations_json}\n\n"
+
+                # 保存 AI 回答到数据库
+                await save_message(
+                    conversation_id,
+                    MessageRole.ASSISTANT,
+                    full_answer,
+                    db,
+                    citations=citation_dicts,
+                )
+                await db.commit()
+
+                yield "data: [DONE]\n\n"
+                return
+
+            # 缓���未命中：走正常 RAG 流程
             # 获取历史
             history = await get_conversation_history(conversation_id, db)
 
@@ -288,6 +348,9 @@ async def stream_in_conversation(
                 citations=citation_dicts,
             )
             await db.commit()
+
+            # 保存语义缓存（相似问题下次直接命中）
+            await pipeline.save_cache(req.question, full_answer)
 
             yield "data: [DONE]\n\n"
 

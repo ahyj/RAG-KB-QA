@@ -39,6 +39,7 @@ class AskResponse(BaseModel):
     answer: str                              # AI 生成的回答
     citations: List[CitationResponse]        # 引用来源列表
     search_results: List[SearchResultResponse]  # 检索结果
+    from_cache: bool = False                 # 是否来自语义缓存
 
 
 class AskStreamCitation(BaseModel):

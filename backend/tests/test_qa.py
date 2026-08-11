@@ -156,8 +156,9 @@ class TestQAWithKnowledge:
         assert "filename" in citation
         assert citation["filename"] == "公司年假政策.txt"
 
-        # 验证检索结果
-        assert len(data["search_results"]) > 0
+        # 验证检索结果（缓存命中时无检索结果，跳过此检查）
+        if not data.get("from_cache", False):
+            assert len(data["search_results"]) > 0
 
     @pytest.mark.asyncio
     async def test_stream_ask(self, shared_client):
