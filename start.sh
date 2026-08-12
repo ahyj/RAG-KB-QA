@@ -20,7 +20,7 @@ echo -e "${GREEN}========================================${NC}"
 # ---------- 1. 启动 Docker ----------
 echo -e "\n${YELLOW}[1/3] 启动数据库和缓存...${NC}"
 cd "$PROJECT_DIR"
-docker compose -f docker/docker-compose.yml up -d 2>&1
+docker.exe compose -f docker/docker-compose.yml up -d 2>&1
 if [ $? -eq 0 ]; then
     echo -e "${GREEN}  ✓ 数据库和缓存已启动${NC}"
 else
@@ -33,8 +33,8 @@ sleep 3
 
 # ---------- 2. 启动后端 ----------
 echo -e "\n${YELLOW}[2/3] 启动后端服务...${NC}"
-cd "$PROJECT_DIR"
-PYTHONUTF8=1 PYTHONPATH="$BACKEND_DIR" "$VENV_PYTHON" -m uvicorn app.main:app --host 0.0.0.0 --port 8000 &
+cd "$BACKEND_DIR"
+PYTHONUTF8=1 "$VENV_PYTHON" -m uvicorn app.main:app --host 0.0.0.0 --port 8000 &
 BACKEND_PID=$!
 echo -e "${GREEN}  ✓ 后端已启动 (PID: $BACKEND_PID) → http://localhost:8000${NC}"
 

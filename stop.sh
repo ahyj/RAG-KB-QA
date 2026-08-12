@@ -19,6 +19,6 @@ fi
 
 # 关闭 Docker 容器
 cd "$PROJECT_DIR"
-docker compose -f docker/docker-compose.yml down 2>/dev/null && echo "✓ 数据库和缓存已关闭"
+docker.exe compose -f docker/docker-compose.yml down 2>/dev/null && echo "✓ 数据库和缓存已关闭"
 
 echo "系统已关闭。"

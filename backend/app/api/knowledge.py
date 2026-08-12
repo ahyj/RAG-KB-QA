@@ -7,6 +7,7 @@ import os
 import uuid
 import logging
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Form, Query
+from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.auth_deps import require_admin
@@ -34,6 +35,15 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 router = APIRouter(prefix="/api/knowledge", tags=["知识库管理"])
+
+# 文件类型 → MIME 类型映射
+MIME_TYPES = {
+    'pdf': 'application/pdf',
+    'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'txt': 'text/plain; charset=utf-8',
+    'md': 'text/markdown; charset=utf-8',
+    'html': 'text/html; charset=utf-8',
+}
 
 
 def get_upload_dir() -> str:
@@ -93,9 +103,10 @@ async def upload_document(
             detail=f"文档「{file.filename}」已存在，请勿重复上传",
         )
 
-    # 生成唯一文件名并保存
+    # 生成唯一文件名并保存（清洗文件名防止路径遍历）
     upload_dir = get_upload_dir()
-    unique_name = f"{uuid.uuid4().hex}_{file.filename}"
+    safe_filename = os.path.basename(file.filename) or "unnamed"
+    unique_name = f"{uuid.uuid4().hex}_{safe_filename}"
     file_path = os.path.join(upload_dir, unique_name)
 
     with open(file_path, "wb") as f:
@@ -165,6 +176,71 @@ async def list_documents(
             )
             for doc in documents
         ],
+    )
+
+
+@router.get("/{document_id}/content", summary="查看文档源内容")
+async def get_document_content(
+    document_id: int,
+    current_user: dict = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    获取文档的完整文本内容（拼接所有分段，按原文顺序，仅管理员）
+    """
+    doc = await get_document_detail(document_id, db)
+    if not doc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="文档不存在",
+        )
+
+    chunks = await get_document_chunks(document_id, db)
+    content = "\n\n".join(c.content for c in chunks)
+
+    return {
+        "document_id": document_id,
+        "filename": doc.filename,
+        "content": content,
+    }
+
+
+@router.get("/{document_id}/file", summary="下载原始文件")
+async def get_document_file(
+    document_id: int,
+    current_user: dict = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    返回文档的原始文件（用于前端按原生格式预览，仅管理员）
+
+    - PDF 文件浏览器会内嵌预览
+    - HTML 文件浏览器会渲染展示
+    - 其他类型触发下载
+    """
+    doc = await get_document_detail(document_id, db)
+    if not doc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="文档不存在",
+        )
+
+    if not os.path.exists(doc.file_path):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="原始文件不存在，可能已被清理",
+        )
+
+    media_type = MIME_TYPES.get(doc.file_type, 'application/octet-stream')
+    # PDF 和 HTML 内嵌展示，其他类型作为附件下载
+    inline_types = {'pdf', 'html'}
+    attachment = doc.file_type not in inline_types
+
+    return FileResponse(
+        path=doc.file_path,
+        media_type=media_type,
+        filename=doc.filename,
+        content_disposition_type='inline' if not attachment else 'attachment',
     )
 
 

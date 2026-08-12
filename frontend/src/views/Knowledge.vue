@@ -18,7 +18,7 @@
 
       <!-- 文档列表 -->
       <el-table :data="documents" v-loading="loading" stripe>
-        <el-table-column prop="id" label="ID" width="70" />
+        <el-table-column type="index" label="序号" width="70" />
         <el-table-column prop="filename" label="文件名" min-width="200" />
         <el-table-column prop="file_type" label="类型" width="80">
           <template #default="{ row }">
@@ -43,8 +43,11 @@
             {{ formatDate(row.created_at) }}
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="80" fixed="right">
+        <el-table-column label="操作" width="140" fixed="right">
           <template #default="{ row }">
+            <el-button type="primary" size="small" text @click="handleView(row)">
+              <el-icon><View /></el-icon>
+            </el-button>
             <el-button type="danger" size="small" text @click="handleDelete(row)">
               <el-icon><Delete /></el-icon>
             </el-button>
@@ -63,12 +66,34 @@
         />
       </div>
     </el-card>
+
+    <!-- 查看文档内容弹窗 -->
+    <el-dialog v-model="contentVisible" :title="contentTitle" :width="dialogWidth" top="3vh" @closed="cleanupView">
+      <!-- PDF：浏览器内嵌预览 -->
+      <iframe
+        v-if="viewMode === 'pdf'"
+        :src="fileUrl"
+        style="width: 100%; height: 75vh; border: none; border-radius: 4px;"
+      />
+      <!-- HTML：iframe 渲染 -->
+      <iframe
+        v-else-if="viewMode === 'html'"
+        :srcdoc="contentText"
+        sandbox="allow-same-origin"
+        style="width: 100%; height: 75vh; border: none; border-radius: 4px;"
+      />
+      <!-- TXT / MD / DOCX：原格式文本 -->
+      <div v-else style="max-height: 70vh; overflow-y: auto; white-space: pre-wrap; font-size: 14px; line-height: 1.8; background: #f5f7fa; padding: 20px; border-radius: 4px;">
+        {{ contentText }}
+      </div>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
 import { ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { View } from '@element-plus/icons-vue'
 import { knowledgeApi } from '../api/knowledge'
 
 const documents = ref([])
@@ -76,6 +101,21 @@ const loading = ref(false)
 const page = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
+
+// 查看文档内容状态
+const contentVisible = ref(false)
+const contentTitle = ref('')
+const contentText = ref('')
+const viewMode = ref('text')      // 'text' | 'pdf' | 'html'
+const fileUrl = ref('')           // blob URL（PDF 用）
+const dialogWidth = ref('800px')  // 弹窗宽度
+
+function cleanupView() {
+  if (fileUrl.value) {
+    URL.revokeObjectURL(fileUrl.value)
+    fileUrl.value = ''
+  }
+}
 
 onMounted(() => fetchList())
 
@@ -104,6 +144,40 @@ async function handleUpload(file) {
   } catch { /* 错误由拦截器处理 */ }
   finally { loading.value = false }
   return false // 阻止默认上传行为
+}
+
+async function handleView(row) {
+  // 清理上次的 blob URL
+  cleanupView()
+
+  contentTitle.value = row.filename
+  const type = row.file_type.toLowerCase()
+
+  try {
+    if (type === 'pdf') {
+      // PDF：获取原始文件 blob 供浏览器内嵌预览
+      viewMode.value = 'pdf'
+      dialogWidth.value = '900px'
+      fileUrl.value = await knowledgeApi.getFileUrl(row.id)
+      contentVisible.value = true
+    } else if (type === 'html') {
+      // HTML：获取解析后文本用 iframe srcdoc 渲染
+      viewMode.value = 'html'
+      dialogWidth.value = '900px'
+      const res = await knowledgeApi.getContent(row.id)
+      contentText.value = res.data.content
+      contentVisible.value = true
+    } else {
+      // TXT / MD / DOCX：原格式文本展示
+      viewMode.value = 'text'
+      dialogWidth.value = '800px'
+      const res = await knowledgeApi.getContent(row.id)
+      contentText.value = res.data.content
+      contentVisible.value = true
+    }
+  } catch {
+    ElMessage.error('获取文档内容失败')
+  }
 }
 
 async function handleDelete(row) {

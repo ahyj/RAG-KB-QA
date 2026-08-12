@@ -174,19 +174,34 @@ async def get_document_list(
     page_size: int = 20,
 ) -> tuple[List[Document], int]:
     """
-    获取文档列表（分页）
+    获取文档列表（分页，同名文件去重保留最新）
 
     Returns:
         (文档列表, 总数)
     """
-    # 总数
-    count_result = await db.execute(select(func.count(Document.id)))
+    # 去重子查询：每个文件名只保留ID最大的那条（最新上传）
+    dedup_sub = (
+        select(
+            Document.filename,
+            func.max(Document.id).label('max_id'),
+        )
+        .group_by(Document.filename)
+    ).subquery()
+
+    # 总数（去重后的文件数）
+    count_result = await db.execute(
+        select(func.count()).select_from(dedup_sub)
+    )
     total = count_result.scalar()
 
-    # 分页查询
+    # 分页查询：只查每个文件名的最新版本，按ID升序
     result = await db.execute(
         select(Document)
-        .order_by(Document.created_at.desc())
+        .join(
+            dedup_sub,
+            (Document.filename == dedup_sub.c.filename) & (Document.id == dedup_sub.c.max_id),
+        )
+        .order_by(Document.id.asc())
         .offset((page - 1) * page_size)
         .limit(page_size)
     )
@@ -199,11 +214,10 @@ async def get_document_by_filename(
     filename: str,
     db: AsyncSession,
 ) -> Optional[Document]:
-    """按文件名查找文档（用于上传查重，排除已失败的文档）"""
+    """按文件名查找文档（用于上传查重，检查所有状态）"""
     result = await db.execute(
         select(Document).where(
             Document.filename == filename,
-            Document.status != DocumentStatus.FAILED,
         )
     )
     return result.scalar_one_or_none()
