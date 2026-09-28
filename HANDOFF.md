@@ -32,12 +32,16 @@
 | 阶段5 | 会话管理（对话CRUD+历史+多轮） | ✅ 完成 | v0.5.0 |
 | 阶段6 | 性能优化（缓存+查询重写+索引） | ✅ 完成 | v0.6.0 |
 | 阶段7 | 前端开发（Vue3+页面+联调） | ✅ 完成 | v0.7.0 |
+| 阶段8 | 知识库管理优化（去重+源文档查看+安全修复） | ✅ 完成 | v0.7.1 |
 
-**近期修复**：
-- 修复知识库列表接口 404（前后端路径不匹配）
-- 新增文档上传查重（同名文档拒绝上传，返回 409）
-- 新增项目一键启动/停止脚本（start.sh / stop.sh）
-- docs/ 目录加入 .gitignore（示例文档不纳入版本管理）
+**近期修复（v0.7.1）**：
+- 知识库文档列表：按 ID 升序排列，同名文件去重（每文件只保留最新版本）
+- 新增查看源文档功能：PDF 用浏览器预览、HTML 渲染展示、TXT/MD/DOCX 原格式文本
+- 新增数据库去重清理脚本 `backend/cleanup_duplicates.py`
+- Element Plus 中文语言包配置（修复删除弹窗确认/取消乱码、分页文字显示问题）
+- 启动脚本 `start.sh` / `stop.sh`：docker 改为 docker.exe，修复 WSL bash 下找不到 docker 的问题
+- 安全修复：上传文件名路径遍历防护、HTML 文档查看 iframe sandbox 限制
+- 上传查重覆盖所有状态（不再排除处理失败的文档）
 
 **当前状态**：项目主体已全部完成。后端 API + 前端页面均可正常运行，49 个测试全部通过。
 
@@ -51,8 +55,8 @@
 | 数据库 | PostgreSQL + pgvector | 业务数据和向量存在同一数据库 |
 | 缓存 | Redis | **阶段6已启用**，语义缓存+会话缓存 |
 | LLM | DeepSeek `deepseek-chat` | API Key 在 `.env` 里 |
-| Embedding | 百炼 `text-embedding-v1` | **1536维**（不是1024！），API Key 在 `.env` |
-| Rerank | 百炼 `gte-rerank-v2` | **当前返回403（权限问题），代码已做降级处理** |
+| Embedding | 百炼 `qwen3.7-text-embedding` | **1536维**（显式指定），API Key 在 `.env` |
+| Rerank | 百炼 `qwen3.7-text-rerank` | **已调通可用** |
 | 前端 | Vue 3 + Element Plus | **阶段7已完成**，5个页面全部实现 |
 | 部署 | Docker Compose | `docker/docker-compose.yml` |
 | 版本管理 | Git + Gitee | 仓库 `ahyj159654/RAG-KB-QA` |
@@ -72,11 +76,12 @@ RAG问答/
 ├── backend/
 │   ├── .env               ← API Key + 数据库密码（敏感！）
 │   ├── requirements.txt   ← Python 依赖
+│   ├── cleanup_duplicates.py ← 数据库去重清理脚本（v0.7.1新增）
 │   ├── app/
 │   │   ├── main.py        ← FastAPI 入口，注册路由，lifespan
 │   │   ├── api/           ← API 路由层
 │   │   │   ├── auth.py           ← 注册/登录/改密
-│   │   │   ├── knowledge.py      ← 文档上传/列表/删除
+│   │   │   ├── knowledge.py      ← 文档上传/列表/删除/内容查看/文件下载
 │   │   │   ├── qa.py             ← 问答 /ask /stream（含缓存保存）
 │   │   │   └── conversations.py  ← 会话 CRUD + 会话内问答（含缓存）
 │   │   ├── core/
@@ -94,7 +99,7 @@ RAG问答/
 │   │   └── services/       ← 业务逻辑层
 │   │       ├── document_parser.py    ← PDF/Word/TXT/MD/HTML 解析
 │   │       ├── embedding_service.py  ← 百炼 Embedding API
-│   │       ├── knowledge_service.py  ← 分段+文档处理Pipeline
+│   │       ├── knowledge_service.py  ← 分段+文档处理Pipeline+去重
 │   │       ├── search_service.py     ← 混合检索(向量+BM25+RRF)
 │   │       ├── rerank_service.py     ← 重排序(当前403，已降级)
 │   │       ├── llm_service.py        ← DeepSeek + 查询重写
@@ -112,14 +117,14 @@ RAG问答/
 │   ├── package.json
 │   ├── vite.config.js          ← Vite 配置（含 /api 代理到 8000）
 │   └── src/
-│       ├── main.js             ← 入口：挂载 ElementPlus + Pinia + Router
+│       ├── main.js             ← 入口：挂载 ElementPlus+中文语言包+Pinia+Router
 │       ├── App.vue
 │       ├── router/index.js     ← 路由+登录守卫
 │       ├── stores/user.js      ← 用户状态（Pinia）
 │       ├── api/                ← 后端接口封装
 │       │   ├── index.js        ← Axios 实例（Token注入+401拦截）
 │       │   ├── auth.js         ← 登录/注册/改密 API
-│       │   ├── knowledge.js    ← 文档上传/列表/删除 API
+│       │   ├── knowledge.js    ← 文档上传/列表/内容/文件/删除 API
 │       │   ├── qa.js           ← 问答（非流式+流式SSE）API
 │       │   └── conversations.js← 会话 CRUD + 会话内问答 API
 │       ├── components/
@@ -127,7 +132,7 @@ RAG问答/
 │       └── views/
 │           ├── Login.vue       ← 登录页
 │           ├── Register.vue    ← 注册页
-│           ├── Knowledge.vue   ← 知识库管理（上传/列表/删除/分页）
+│           ├── Knowledge.vue   ← 知识库管理（含查看源文档弹窗）
 │           ├── QA.vue          ← 智能问答（SSE流式+Markdown+引用+缓存标识）
 │           ├── Conversations.vue← 会话列表（新建/重命名/删除/分页）
 │           └── ConversationDetail.vue← 会话详情（多轮对话+流式气泡）
@@ -180,6 +185,9 @@ PYTHONUTF8=1 .venv/Scripts/python.exe -m pytest backend/tests/test_qa.py -v
 # 跑特定测试（用 -k 过滤）
 PYTHONUTF8=1 .venv/Scripts/python.exe -m pytest backend/tests/ -v -k "not (upload or stream)"
 
+# 数据库去重清理
+PYTHONUTF8=1 PYTHONPATH="e:/developProject/VSCode/RAG问答/backend" .venv/Scripts/python.exe backend/cleanup_duplicates.py
+
 # 手动跑 Python 脚本
 PYTHONUTF8=1 PYTHONPATH="e:/developProject/VSCode/RAG问答/backend" .venv/Scripts/python.exe -c "..."
 ```
@@ -216,6 +224,18 @@ docker ps
 # 停止
 docker compose -f docker/docker-compose.yml down
 ```
+
+### 查看数据库内容
+
+```bash
+# 命令行方式（用户名为 ragbkb，非 postgres）
+docker exec -it ragkb-postgres psql -U ragbkb -d rag_kb_qa
+
+# 进去后可以跑 SQL，例如：
+SELECT id, filename, status FROM documents ORDER BY id;
+```
+
+也可以用 VS Code 的 Database Client 插件连接 `localhost:5432`，用户名 `ragbkb`，密码在 `backend/.env` 的 `DB_PASSWORD` 字段。
 
 ---
 
@@ -285,6 +305,18 @@ docker compose -f docker/docker-compose.yml down
 - **问题**：修改 Python 代码后，如果不重启 uvicorn，旧代码仍在内存中运行，改动不生效
 - **教训**：每次修改后端代码后必须重启后端进程。如果不确定，用 `--reload` 参数启动可自动重载
 
+### 坑16：WSL bash 找不到 docker（v0.7.1新增）
+- **问题**：Windows 上从 PowerShell 运行 `bash start.sh` 时，WSL Ubuntu 里没有 Docker Desktop 集成
+- **解决**：脚本里改用 `docker.exe`（Windows 可执行文件），从 WSL 调用 Windows 端的 Docker
+
+### 坑17：Element Plus 未配置中文语言包（v0.7.1新增）
+- **问题**：`main.js` 中 `locale: { el: {} }` 传了空对象，ElMessageBox 确认/取消按钮显示原始 key，分页组件显示 "el.pagination.total"
+- **解决**：引入 `element-plus/dist/locale/zh-cn.mjs`，配置 `locale: zhCn`
+
+### 坑18：数据库测试数据残留导致上传去重测试失败（v0.7.1新增）
+- **问题**：测试上传的文件名（如 `考勤制度.txt`）在数据库中已有记录，去重校验返回 409
+- **解决**：测试前需清理数据库中与测试文件名冲突的记录，或在测试 fixture 中添加 teardown 逻辑
+
 ---
 
 ## 八、Agent 说明
@@ -299,12 +331,13 @@ CLAUDE.md 中提到的 code-reviewer、tester、version-manager、doc-writer 并
 
 项目主体功能已全部完成，以下是可选的改进方向：
 
-1. **前端体验优化**：添加 Element Plus 中文语言包、美化空状态和加载骨架
-2. **Rerank 权限修复**：联系百炼开通 `gte-rerank-v2` 权限，去掉降级逻辑
+1. **前端体验优化**：添加 Element Plus 中文语言包（✅ v0.7.1已完成）、美化空状态和加载骨架
+2. **Rerank 降级清理**：已更换为 `qwen3.7-text-rerank` 并调通，可考虑移除代码里的降级容错逻辑
 3. **Redis 优化**：将 `KEYS *` 改为 `SCAN` 迭代，避免大数据量性能问题
 4. **移动端适配**：前端加响应式布局，支持手机浏览器访问
 5. **监控与日志**：加 API 调用统计、缓存命中率监控
 6. **文档增强**：补充 API 文档和用户使用手册
+7. **测试完善**：conftest.py 加测试数据自动清理逻辑，避免残留数据影响测试
 
 ---
 
@@ -314,8 +347,8 @@ CLAUDE.md 中提到的 code-reviewer、tester、version-manager、doc-writer 并
 - **仓库**：`ahyj159654/RAG-KB-QA`
 - **远程地址**：`https://gitee.com/ahyj159654/RAG-KB-QA.git`
 - **当前分支**：`master`
-- **最新 tag**：`v0.7.0`
-- **最新 commit**：`ed860f7`
+- **最新 tag**：`v0.7.1`
+- **最新 commit**：`5ae55e9`
 
 ---
 
@@ -323,7 +356,7 @@ CLAUDE.md 中提到的 code-reviewer、tester、version-manager、doc-writer 并
 
 | Key | 用途 | 状态 |
 |-----|------|------|
-| `DASHSCOPE_API_KEY` | 百炼 Embedding + Rerank | ✅ Embedding 可用，Rerank 403 |
+| `DASHSCOPE_API_KEY` | 百炼 Embedding + Rerank | ✅ 均可用 |
 | `DEEPSEEK_API_KEY` | DeepSeek LLM 对话 | ✅ 可用 |
 
 两个 Key 都在 `backend/.env` 里，**不要泄露到公开仓库**。

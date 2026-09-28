@@ -1,7 +1,7 @@
 """
 文本向量化服务
 
-调用阿里百炼 text-embedding-v1 模型，将文本转换为向量
+调用阿里百炼 qwen3.7-text-embedding 模型（OpenAI 兼容接口），将文本转换为向量
 """
 import logging
 import hashlib
@@ -13,9 +13,9 @@ from app.core.config import get_settings
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-# 百炼 Embedding API 地址
+# 百炼 Embedding API 地址（OpenAI 兼容接口）
 DASHSCOPE_EMBEDDING_URL = (
-    "https://dashscope.aliyuncs.com/api/v1/services/embeddings/text-embedding/text-embedding"
+    "https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings"
 )
 
 # 单次请求最大文本数
@@ -27,7 +27,7 @@ MAX_RETRIES = 3
 def estimate_tokens(text: str) -> int:
     """
     估算文本的 Token 数量（中文按字符数估算）
-    text-embedding-v1 支持最大 2048 tokens
+    qwen3.7-text-embedding 支持最大 128K tokens
 
     Args:
         text: 文本内容
@@ -45,14 +45,14 @@ async def embed_texts(texts: List[str]) -> List[List[float]]:
     """
     批量将文本转换为向量
 
-    调用百炼 text-embedding-v1 模型，支持批量处理，
+    调用百炼 qwen3.7-text-embedding 模型，支持批量处理，
     自动处理重试和限流
 
     Args:
         texts: 待向量化的文本列表
 
     Returns:
-        向量列表，每个向量为1024维浮点数列表
+        向量列表，每个向量维度由 VECTOR_DIMENSION 配置决定（当前 1536 维）
 
     Raises:
         ValueError: API Key 未配置
@@ -91,8 +91,12 @@ async def _embed_batch(texts: List[str]) -> List[List[float]]:
     }
 
     payload = {
-        "model": "text-embedding-v1",
-        "input": {"texts": texts},
+        "model": settings.DASHSCOPE_EMBEDDING_MODEL,
+        "input": texts,
+        # 必须显式指定维度：qwen3.7-text-embedding 默认返回 1024 维，
+        # 与数据库 pgvector 列（1536 维）不匹配会报错，这里按配置固定为 1536
+        "dimensions": settings.VECTOR_DIMENSION,
+        "encoding_format": "float",
     }
 
     last_error = None
@@ -107,9 +111,9 @@ async def _embed_batch(texts: List[str]) -> List[List[float]]:
 
                 if response.status_code == 200:
                     data = response.json()
-                    embeddings = data["output"]["embeddings"]
-                    # 按 text_index 排序，确保顺序正确
-                    embeddings.sort(key=lambda x: x["text_index"])
+                    embeddings = data["data"]
+                    # 按 index 排序，确保顺序与输入一致
+                    embeddings.sort(key=lambda x: x["index"])
                     return [e["embedding"] for e in embeddings]
 
                 elif response.status_code == 429:
