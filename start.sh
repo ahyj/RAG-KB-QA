@@ -2,6 +2,12 @@
 # ============================================
 #  RAG 知识库问答系统 — 一键启动脚本
 #
+#  支持两种运行方式：
+#    - WSL（PowerShell 里直接敲 bash start.sh 走的就是 WSL）
+#    - Git Bash
+#  注意：WSL 里直接访问不到 Windows 侧的 localhost 服务，所以端口/健康检查
+#        统一交给 Windows 的 powershell.exe 来做。
+#
 #  端口约定（与 docker/docker-compose.yml、backend/.env 保持一致）：
 #    - PostgreSQL: 宿主机 5433 → 容器 5432
 #      （宿主机 5432 已被 Windows 服务 postgresql-x64-18 占用，不能再给 Docker 用）
@@ -13,7 +19,7 @@ PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BACKEND_DIR="$PROJECT_DIR/backend"
 FRONTEND_DIR="$PROJECT_DIR/frontend"
 VENV_PYTHON="$PROJECT_DIR/.venv/Scripts/python.exe"
-COMPOSE_FILE="$PROJECT_DIR/docker/docker-compose.yml"
+COMPOSE_FILE="docker/docker-compose.yml"
 
 BACKEND_PORT=8000
 FRONTEND_PORT=3000
@@ -24,35 +30,41 @@ GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 NC='\033[0m'
 
+# 调 Windows PowerShell（WSL 和 Git Bash 都能用）
+winps() {
+    powershell.exe -NoProfile -Command "$1"
+}
+
 # 清理占用指定端口的遗留进程
-#   用 Get-NetTCPConnection 而不是 netstat，能覆盖 LISTENING / ESTABLISHED 等所有状态，
-#   避免上次没关干净的进程继续占着端口（Windows 下 Ctrl+C 常常杀不干净 node 子进程）
+#   用 Get-NetTCPConnection 而不是 netstat，能覆盖 LISTENING / ESTABLISHED 等所有状态
 kill_port() {
-    local port=$1 pid pids
-    pids=$(powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort ${port} -ErrorAction SilentlyContinue | Where-Object { \$_.OwningProcess -gt 0 } | Select-Object -ExpandProperty OwningProcess | Sort-Object -Unique" 2>/dev/null | tr -d '\r')
+    local port=$1 pids pid
+    pids=$(winps "Get-NetTCPConnection -LocalPort ${port} -ErrorAction SilentlyContinue | Where-Object { \$_.OwningProcess -gt 0 } | Select-Object -ExpandProperty OwningProcess | Sort-Object -Unique" 2>/dev/null | tr -cd '0-9\n')
     for pid in $pids; do
         [ -z "$pid" ] && continue
         echo -e "  ${YELLOW}清理占用端口 $port 的遗留进程 (PID: $pid)${NC}"
-        taskkill //F //T //PID "$pid" >/dev/null 2>&1
+        winps "taskkill /F /T /PID ${pid}" >/dev/null 2>&1
     done
 }
 
-# 等待 HTTP 服务就绪
+# 端口能否建立 TCP 连接（从 Windows 侧探测）
+#   注意：本机绑定 0.0.0.0 的监听端口在 TCP 状态表里显示不正常（会显示 CLOSED），
+#   所以用"实际连一下"来判断，而不是查 LISTENING 状态
+port_open() {
+    winps "Test-NetConnection -ComputerName 127.0.0.1 -Port $1 -InformationLevel Quiet" 2>/dev/null | grep -qi 'true'
+}
+
+# 等待 HTTP 服务就绪（从 Windows 侧探测）
 wait_http() {
     local url=$1 name=$2 tries=${3:-60} i
     for ((i = 1; i <= tries; i++)); do
-        if curl -fsS "$url" >/dev/null 2>&1; then
+        if winps "try { Invoke-WebRequest -UseBasicParsing -Uri '${url}' -TimeoutSec 3 | Out-Null; exit 0 } catch { exit 1 }" >/dev/null 2>&1; then
             return 0
         fi
         sleep 1
     done
     echo -e "${RED}  ✗ $name 在 ${tries} 秒内没有就绪${NC}"
     return 1
-}
-
-# 刚启动的进程是否还活着（防止把端口上旧服务的响应误判成新实例）
-is_running() {
-    kill -0 "$1" 2>/dev/null
 }
 
 cleanup() {
@@ -81,8 +93,20 @@ kill_port $FRONTEND_PORT
 kill_port 3001
 sleep 1
 
+# 清理后端口必须真的空出来，否则后面会把旧服务的响应误判成新服务
+if port_open $BACKEND_PORT; then
+    echo -e "${RED}  ✗ 端口 ${BACKEND_PORT} 仍被其他程序占用，请先关闭它${NC}"
+    exit 1
+fi
+if port_open $FRONTEND_PORT; then
+    echo -e "${RED}  ✗ 端口 ${FRONTEND_PORT} 仍被其他程序占用，请先关闭它${NC}"
+    exit 1
+fi
+
 # ---------- 1. 启动 Docker ----------
 echo -e "\n${YELLOW}[1/3] 启动数据库和缓存...${NC}"
+cd "$PROJECT_DIR" || exit 1
+# 用相对路径传给 docker.exe：WSL 的 /mnt/e/... 绝对路径 Windows 侧不认
 # --wait: 等 postgres / redis 的健康检查通过后再继续，避免后端连到还没就绪的数据库
 docker.exe compose -f "$COMPOSE_FILE" up -d --wait --wait-timeout 120
 if [ $? -ne 0 ]; then
@@ -101,9 +125,8 @@ if ! wait_http "http://localhost:${BACKEND_PORT}/health" "后端服务" 60; then
     cleanup
     exit 1
 fi
-sleep 1
-if ! is_running $BACKEND_PID; then
-    echo -e "${RED}  ✗ 后端进程已退出（端口可能被其他程序占用），请查看上面的报错${NC}"
+if ! port_open $BACKEND_PORT; then
+    echo -e "${RED}  ✗ 后端没有正常监听 ${BACKEND_PORT} 端口，请查看上面的报错${NC}"
     cleanup
     exit 1
 fi
@@ -124,9 +147,8 @@ if ! wait_http "http://localhost:${FRONTEND_PORT}/" "前端页面" 90; then
     cleanup
     exit 1
 fi
-sleep 1
-if ! is_running $FRONTEND_PID; then
-    echo -e "${RED}  ✗ 前端进程已退出（端口 3000 可能被其他程序占用），请查看上面的报错${NC}"
+if ! port_open $FRONTEND_PORT; then
+    echo -e "${RED}  ✗ 前端没有正常监听 ${FRONTEND_PORT} 端口，请查看上面的报错${NC}"
     cleanup
     exit 1
 fi

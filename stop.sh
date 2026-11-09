@@ -1,7 +1,7 @@
 #!/bin/bash
 # ============================================
 #  RAG 知识库问答系统 — 一键停止脚本
-#  在 Windows/Git Bash 下按端口清理，避免留下孤儿进程
+#  支持 WSL 和 Git Bash：按端口清理 Windows 侧进程
 # ============================================
 
 PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -11,15 +11,19 @@ GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 NC='\033[0m'
 
+winps() {
+    powershell.exe -NoProfile -Command "$1"
+}
+
 # 清理占用指定端口的遗留进程
 #   用 Get-NetTCPConnection 而不是 netstat，能覆盖 LISTENING / ESTABLISHED 等所有状态
 kill_port() {
-    local port=$1 pid pids
-    pids=$(powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort ${port} -ErrorAction SilentlyContinue | Where-Object { \$_.OwningProcess -gt 0 } | Select-Object -ExpandProperty OwningProcess | Sort-Object -Unique" 2>/dev/null | tr -d '\r')
+    local port=$1 pids pid
+    pids=$(winps "Get-NetTCPConnection -LocalPort ${port} -ErrorAction SilentlyContinue | Where-Object { \$_.OwningProcess -gt 0 } | Select-Object -ExpandProperty OwningProcess | Sort-Object -Unique" 2>/dev/null | tr -cd '0-9\n')
     for pid in $pids; do
         [ -z "$pid" ] && continue
         echo -e "✓ 已关闭占用端口 $port 的进程 (PID: $pid)"
-        taskkill //F //T //PID "$pid" >/dev/null 2>&1
+        winps "taskkill /F /T /PID ${pid}" >/dev/null 2>&1
     done
 }
 
