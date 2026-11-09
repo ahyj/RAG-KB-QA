@@ -75,6 +75,32 @@ async def init_db():
     async with engine.begin() as conn:
         # 创建所有表（新表）
         await conn.run_sync(Base.metadata.create_all)
+        # 向量维度自愈：老库的 embedding 列可能是旧维度（如 1536），
+        # 与当前 VECTOR_DIMENSION 不一致时自动改成配置的维度。
+        # 只有表里没有向量数据时才能安全转换；有数据则给出明确报错，避免悄悄丢数据。
+        await conn.execute(text(f"""
+            DO $$
+            DECLARE
+                current_type text;
+            BEGIN
+                SELECT format_type(atttypid, atttypmod)
+                  INTO current_type
+                  FROM pg_attribute
+                 WHERE attrelid = 'document_chunks'::regclass
+                   AND attname = 'embedding';
+
+                IF current_type IS NOT NULL
+                   AND current_type <> 'vector({settings.VECTOR_DIMENSION})' THEN
+                    IF EXISTS (SELECT 1 FROM document_chunks WHERE embedding IS NOT NULL) THEN
+                        RAISE EXCEPTION
+                            'document_chunks.embedding 当前为 %，与配置的 vector(%) 不一致；请清空已有文档后重新入库',
+                            current_type, {settings.VECTOR_DIMENSION};
+                    END IF;
+                    ALTER TABLE document_chunks
+                        ALTER COLUMN embedding TYPE vector({settings.VECTOR_DIMENSION});
+                END IF;
+            END $$;
+        """))
         # 创建阶段6新增的性能索引（对已有表安全，不存在则创建）
         await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_documents_uploader_id ON documents(uploader_id)"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_documents_status ON documents(status)"))

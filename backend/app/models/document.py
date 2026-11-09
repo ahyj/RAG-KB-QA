@@ -80,7 +80,7 @@ class DocumentChunk(Base):
     - content: 分段文本内容
     - content_hash: 内容哈希（用于去重）
     - token_count: 估算的 Token 数量
-    - embedding: pgvector 向量（1536 维，由 VECTOR_DIMENSION 配置决定）
+    - embedding: pgvector 向量（1024 维，由 VECTOR_DIMENSION 配置决定）
     - created_at: 创建时间
     """
     __tablename__ = "document_chunks"

@@ -47,15 +47,15 @@ class Settings(BaseSettings):
 
     # 百炼 Embedding 配置（阶段3使用）
     DASHSCOPE_API_KEY: str = ""
-    DASHSCOPE_EMBEDDING_MODEL: str = "qwen3.7-text-embedding"
+    DASHSCOPE_EMBEDDING_MODEL: str = "qwen3.7-text-embedding-flash"
 
     # 百炼 Rerank 配置（阶段4使用）
     DASHSCOPE_RERANK_MODEL: str = "qwen3.7-text-rerank"
 
     # 向量配置
-    # 注意：qwen3.7-text-embedding 默认返回 1024 维，必须显式指定 dimensions=1536
-    # 才能与数据库 pgvector 列（1536 维）匹配，否则写入会报维度错误
-    VECTOR_DIMENSION: int = 1536
+    # 注意：qwen3.7-text-embedding-flash 最大只支持 1024 维（请求 1536 也只会返回 1024），
+    # 数据库 pgvector 列维度必须与这里保持一致，否则写入会报维度错误
+    VECTOR_DIMENSION: int = 1024
 
     # 文档上传配置
     MAX_UPLOAD_SIZE_MB: int = 50

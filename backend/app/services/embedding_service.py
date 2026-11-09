@@ -52,7 +52,7 @@ async def embed_texts(texts: List[str]) -> List[List[float]]:
         texts: 待向量化的文本列表
 
     Returns:
-        向量列表，每个向量维度由 VECTOR_DIMENSION 配置决定（当前 1536 维）
+        向量列表，每个向量维度由 VECTOR_DIMENSION 配置决定（当前 1024 维）
 
     Raises:
         ValueError: API Key 未配置
@@ -70,6 +70,13 @@ async def embed_texts(texts: List[str]) -> List[List[float]]:
 
         embeddings = await _embed_batch(batch)
         all_embeddings.extend(embeddings)
+
+    # 防御性校验：API 实际返回的维度必须与配置一致，否则写库会报错
+    if all_embeddings and len(all_embeddings[0]) != settings.VECTOR_DIMENSION:
+        raise ValueError(
+            f"Embedding 维度不匹配：API 返回 {len(all_embeddings[0])} 维，"
+            f"配置 VECTOR_DIMENSION={settings.VECTOR_DIMENSION}"
+        )
 
     logger.info(f"向量化完成: {len(texts)} 条文本 → {len(all_embeddings)} 个向量")
     return all_embeddings
@@ -93,8 +100,8 @@ async def _embed_batch(texts: List[str]) -> List[List[float]]:
     payload = {
         "model": settings.DASHSCOPE_EMBEDDING_MODEL,
         "input": texts,
-        # 必须显式指定维度：qwen3.7-text-embedding 默认返回 1024 维，
-        # 与数据库 pgvector 列（1536 维）不匹配会报错，这里按配置固定为 1536
+        # 显式指定维度，必须与数据库 pgvector 列（VECTOR_DIMENSION）保持一致
+        # 注意：qwen3.7-text-embedding-flash 最大只支持 1024 维
         "dimensions": settings.VECTOR_DIMENSION,
         "encoding_format": "float",
     }

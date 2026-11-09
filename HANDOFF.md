@@ -55,7 +55,7 @@
 | 数据库 | PostgreSQL + pgvector | 业务数据和向量存在同一数据库 |
 | 缓存 | Redis | **阶段6已启用**，语义缓存+会话缓存 |
 | LLM | DeepSeek `deepseek-chat` | API Key 在 `.env` 里 |
-| Embedding | 百炼 `qwen3.7-text-embedding` | **1536维**（显式指定），API Key 在 `.env` |
+| Embedding | 百炼 `qwen3.7-text-embedding-flash` | **1024维**（模型上限 1024，数据库列同为 1024），API Key 在 `.env` |
 | Rerank | 百炼 `qwen3.7-text-rerank` | **已调通可用** |
 | 前端 | Vue 3 + Element Plus | **阶段7已完成**，5个页面全部实现 |
 | 部署 | Docker Compose | `docker/docker-compose.yml` |
@@ -243,10 +243,11 @@ SELECT id, filename, status FROM documents ORDER BY id;
 
 ## 七、踩过的坑（绝对不要再踩）
 
-### 坑1：向量维度 1024 ≠ 1536
-- **问题**：.env 里配的 `VECTOR_DIMENSION=1024`，但百炼 `text-embedding-v1` 实际返回 **1536维** 向量
-- **结果**：向量写入数据库时报错 `expected 1024 dimensions, not 1536`
-- **教训**：改了 `config.py` 中的 `VECTOR_DIMENSION` 和数据库表结构。**永远不要假设向量维度，以 API 实际返回为准。**
+### 坑1：向量维度必须与模型实际输出一致
+- **问题**：项目最初按 1536 维建库并请求 `dimensions=1536`，换成 `qwen3.7-text-embedding-flash` 后发现该模型最大只支持 **1024 维**（请求 1536 也只返回 1024）
+- **结果**：上传文档时报错 `expected 1536 dimensions, not 1024`
+- **解决**：`VECTOR_DIMENSION` 改为 1024，数据库 `document_chunks.embedding` 改为 `vector(1024)`，请求参数跟随配置；`init_db()` 会在启动时自动把老库的列维度改成当前配置（表里已有向量数据时会报错提示先清空）
+- **教训**：**永远不要假设向量维度，以 API 实际返回为准；换 embedding 模型型号时先确认维度上限。**
 
 ### 坑2：bcrypt 版本必须为 4.x
 - **问题**：`requirements.txt` 里如果写 `bcrypt>=4.0`，pip 会装 5.x，但 `passlib 1.7.4` 不兼容 bcrypt 5.x
