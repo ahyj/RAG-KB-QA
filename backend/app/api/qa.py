@@ -15,6 +15,7 @@ from app.core.auth_deps import get_current_user
 from app.models.user import User
 from app.schemas.qa import AskRequest, AskResponse, CitationResponse, SearchResultResponse
 from app.services.rag_pipeline import RAGPipeline
+from app.core.errors import describe_exception
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +93,7 @@ async def ask_stream(
             yield f"data: {str(e)}\n\n"
             yield "data: [DONE]\n\n"
         except Exception as e:
-            logger.error(f"流式问答异常: {e}")
+            logger.error("流式问答异常：%s", describe_exception(e), exc_info=True)
             yield "data: 抱歉，系统遇到错误，请稍后重试。\n\n"
             yield "data: [DONE]\n\n"
 

@@ -320,6 +320,22 @@ SELECT id, filename, status FROM documents ORDER BY id;
 - **问题**：测试上传的文件名（如 `考勤制度.txt`）在数据库中已有记录，去重校验返回 409
 - **解决**：测试前需清理数据库中与测试文件名冲突的记录，或在测试 fixture 中添加 teardown 逻辑
 
+### 坑19：Windows 系统代理导致所有外网调用失败，且日志是空的（v0.7.2新增）
+- **问题**：电脑开了 Clash 等系统代理（注册表 `ProxyEnable=1`，`127.0.0.1:7897`）后，httpx / openai SDK 默认 `trust_env=True`，会把系统代理当成 **https 代理**去建 TLS 连接，握手直接失败；抛出的 `httpx.ConnectError` **`str(e)` 是空字符串**，日志里只显示 `向量化异常: `，完全看不出原因
+- **解决**：embedding / rerank / DeepSeek LLM 三个客户端统一加 `trust_env=False` 直连（百炼和 DeepSeek 都是境内服务，不需要代理）
+- **教训**：Windows 上排查"外网调用突然全挂"，先看系统代理；另外日志里不要只写 `{e}`
+
+### 坑20：异常处理约定（v0.7.2新增，后续代码都按这个来）
+- **问题**：之前大量 `logger.error(f"xxx: {e}")`，遇到 `str(e)` 为空的异常（网络、SSL、部分第三方库）时日志只剩一个冒号，根本无法排查
+- **解决**：统一使用 `app/core/errors.py`：
+  - `describe_exception(e)`：拼出"异常类型 + 消息 + 最底层原因"，消息为空时显示"（无错误信息）"
+  - `ExternalServiceError` / `DocumentProcessingError`：业务异常，message 写成人能看懂的中文（谁、做了什么、失败原因）
+  - 重新抛异常必须 `raise ... from e` 保留异常链
+- **约定**：
+  1. 日志禁止只写 `f"...{e}"`，改用 `logger.error("...：%s", describe_exception(e), exc_info=True)`
+  2. 对外 API 的错误信息要包含可读原因（如 `文档处理失败：调用百炼 embedding 接口失败（模型 xxx）：ConnectError…`）
+  3. 非关键链路（缓存、重排序）失败要降级并记 warning，关键链路（embedding、LLM）失败要抛出可读异常
+
 ---
 
 ## 八、Agent 说明

@@ -6,8 +6,12 @@ LLM 对话服务：调用 DeepSeek 大模型生成回答
 """
 import logging
 from typing import AsyncIterator, List, Optional
+
+import httpx
 from openai import AsyncOpenAI
+
 from app.core.config import get_settings
+from app.core.errors import ExternalServiceError, describe_exception
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -84,8 +88,8 @@ async def rewrite_query(question: str) -> str:
         return rewritten if rewritten else question
 
     except Exception as e:
-        # 重写失败时降级：直接用原始问题检索
-        logger.warning(f"查询重写失败，使用原始问题检索: {e}")
+        # 重写失败时降级：直接用原始问题检索（记录完整异常链，方便排查）
+        logger.warning("查询重写失败，使用原始问题检索：%s", describe_exception(e))
         return question
 
 
@@ -117,11 +121,13 @@ def build_messages(question: str, chunks: List[dict]) -> list:
 def get_client() -> AsyncOpenAI:
     """获取 DeepSeek 客户端（OpenAI 兼容）"""
     if not settings.DEEPSEEK_API_KEY:
-        raise ValueError("DeepSeek API Key 未配置，请在 .env 中设置 DEEPSEEK_API_KEY")
+        raise ExternalServiceError("DeepSeek API Key 未配置，请在 .env 中设置 DEEPSEEK_API_KEY")
 
+    # 直连、不走系统代理（原因见 embedding_service.py 顶部注释）
     return AsyncOpenAI(
         api_key=settings.DEEPSEEK_API_KEY,
         base_url=settings.DEEPSEEK_BASE_URL,
+        http_client=httpx.AsyncClient(timeout=60.0, trust_env=False),
     )
 
 
@@ -146,14 +152,20 @@ async def generate_answer(
     client = get_client()
     messages = build_messages(question, chunks)
 
-    response = await client.chat.completions.create(
-        model=DEEPSEEK_MODEL,
-        messages=messages,
-        temperature=temperature,
-        max_tokens=max_tokens,
-    )
+    try:
+        response = await client.chat.completions.create(
+            model=DEEPSEEK_MODEL,
+            messages=messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+        )
+    except Exception as e:
+        logger.error("调用 DeepSeek 生成回答失败：%s", describe_exception(e), exc_info=True)
+        raise ExternalServiceError(
+            f"调用 DeepSeek 生成回答失败：{describe_exception(e)}"
+        ) from e
 
-    answer = response.choices[0].message.content
+    answer = response.choices[0].message.content or ""
     logger.info(f"回答生成完成: {len(answer)} 字符")
     return answer
 
@@ -182,17 +194,29 @@ async def generate_answer_stream(
     client = get_client()
     messages = build_messages(question, chunks)
 
-    stream = await client.chat.completions.create(
-        model=DEEPSEEK_MODEL,
-        messages=messages,
-        temperature=temperature,
-        max_tokens=max_tokens,
-        stream=True,
-    )
+    try:
+        stream = await client.chat.completions.create(
+            model=DEEPSEEK_MODEL,
+            messages=messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            stream=True,
+        )
+    except Exception as e:
+        logger.error("调用 DeepSeek 流式回答失败：%s", describe_exception(e), exc_info=True)
+        raise ExternalServiceError(
+            f"调用 DeepSeek 流式回答失败：{describe_exception(e)}"
+        ) from e
 
-    async for chunk in stream:
-        if chunk.choices and chunk.choices[0].delta.content:
-            yield chunk.choices[0].delta.content
+    try:
+        async for chunk in stream:
+            if chunk.choices and chunk.choices[0].delta.content:
+                yield chunk.choices[0].delta.content
+    except Exception as e:
+        logger.error("读取 DeepSeek 流式回答失败：%s", describe_exception(e), exc_info=True)
+        raise ExternalServiceError(
+            f"读取 DeepSeek 流式回答失败：{describe_exception(e)}"
+        ) from e
 
 
 def extract_citations(chunks: List[dict]) -> List[dict]:

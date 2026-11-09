@@ -355,7 +355,7 @@ async def stream_in_conversation(
             yield "data: [DONE]\n\n"
 
         except Exception as e:
-            logger.error(f"会话流式问答异常: {e}")
+            logger.error("会话流式问答异常：%s", describe_exception(e), exc_info=True)
             yield f"data: 抱歉，系统遇到错误，请稍后重试。\n\n"
             yield "data: [DONE]\n\n"
 

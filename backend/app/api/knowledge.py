@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.auth_deps import require_admin
+from app.core.errors import describe_exception
 from app.models.document import Document, DocumentStatus
 from app.services.document_parser import get_file_type, is_supported
 from app.services.knowledge_service import (
@@ -131,12 +132,16 @@ async def upload_document(
         await process_document(document.id, db)
         await db.refresh(document)
     except Exception as e:
-        logger.error(f"文档处理失败: {e}")
-        # 文档状态已在 process_document 中设为 FAILED
+        # describe_exception 会拼出"异常类型 + 消息 + 最底层原因"，避免网络异常时消息为空
+        message = str(e).strip() or describe_exception(e)
+        logger.error(
+            "文档上传处理失败（文件「%s」）：%s",
+            file.filename, describe_exception(e), exc_info=True,
+        )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"文档处理失败: {str(e)}",
-        )
+            detail=f"文档处理失败：{message}",
+        ) from e
 
     return UploadResponse(
         message="文档上传并处理成功",

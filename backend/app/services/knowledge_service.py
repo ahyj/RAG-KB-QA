@@ -13,6 +13,7 @@ from app.schemas.document import DocumentInfoResponse, DocumentChunkResponse
 from app.services.document_parser import parse_document, compute_content_hash
 from app.services.embedding_service import embed_texts, estimate_tokens
 from app.core.config import get_settings
+from app.core.errors import DocumentProcessingError, describe_exception
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -162,8 +163,14 @@ async def process_document(document_id: int, db: AsyncSession) -> Document:
     except Exception as e:
         doc.status = DocumentStatus.FAILED
         await db.flush()
-        logger.error(f"文档处理失败 '{doc.filename}': {e}")
-        raise
+        message = describe_exception(e)
+        logger.error(
+            "文档处理失败（文档「%s」，id=%s）：%s",
+            doc.filename, document_id, message, exc_info=True,
+        )
+        if isinstance(e, DocumentProcessingError):
+            raise
+        raise DocumentProcessingError(f"文档「{doc.filename}」处理失败：{message}") from e
 
     return doc
 

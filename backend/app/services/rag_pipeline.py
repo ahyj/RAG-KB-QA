@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.services.cache_service import search_cache, save_to_cache
 from app.services.search_service import hybrid_search
 from app.services.rerank_service import rerank
+from app.core.errors import describe_exception
 from app.services.llm_service import (
     generate_answer,
     generate_answer_stream,
@@ -125,7 +126,7 @@ class RAGPipeline:
             )
             logger.info(f"重排序后保留 {len(self._reranked)} 条")
         except Exception as e:
-            logger.warning(f"重排序失败，降级使用原始检索结果: {e}")
+            logger.warning("重排序失败，降级使用原始检索结果：%s", describe_exception(e))
             self._reranked = self._search_results[:RERANK_TOP_K]
 
         return self._reranked

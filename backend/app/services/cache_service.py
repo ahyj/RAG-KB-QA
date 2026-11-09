@@ -25,6 +25,7 @@ from typing import Optional
 import numpy as np
 import redis.asyncio as redis
 from app.core.config import get_settings
+from app.core.errors import describe_exception
 from app.services.embedding_service import embed_texts
 
 logger = logging.getLogger(__name__)
@@ -144,7 +145,7 @@ async def search_cache(question: str) -> Optional[dict]:
 
     except Exception as e:
         # Redis 不可用时降级：等同于缓存未命中，不影响正常问答
-        logger.warning(f"Redis 缓存查询异常，降级跳过: {e}")
+        logger.warning("Redis 缓存查询异常，降级跳过：%s", describe_exception(e))
         return None
 
 
@@ -179,7 +180,7 @@ async def save_to_cache(question: str, answer: str, citations: list) -> None:
 
     except Exception as e:
         # 缓存写入失败不应影响正常问答流程
-        logger.warning(f"Redis 缓存写入失败，跳过: {e}")
+        logger.warning("Redis 缓存写入失败，跳过：%s", describe_exception(e))
 
 
 async def clear_cache() -> int:
@@ -197,5 +198,5 @@ async def clear_cache() -> int:
         logger.info(f"已清空 {len(keys)} 条语义缓存")
         return len(keys)
     except Exception as e:
-        logger.error(f"清空缓存失败: {e}")
+        logger.error("清空缓存失败：%s", describe_exception(e))
         return 0
