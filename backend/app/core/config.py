@@ -21,7 +21,8 @@ class Settings(BaseSettings):
 
     # 数据库配置
     DB_HOST: str = "localhost"
-    DB_PORT: int = 5432
+    # 宿主机 5432 被本机 PostgreSQL 18 服务占用，Docker 数据库映射到 5433
+    DB_PORT: int = 5433
     DB_USER: str = "ragbkb"
     DB_PASSWORD: str = "ragbkb123"
     DB_NAME: str = "rag_kb_qa"

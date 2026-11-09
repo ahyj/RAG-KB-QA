@@ -235,7 +235,9 @@ docker exec -it ragkb-postgres psql -U ragbkb -d rag_kb_qa
 SELECT id, filename, status FROM documents ORDER BY id;
 ```
 
-也可以用 VS Code 的 Database Client 插件连接 `localhost:5432`，用户名 `ragbkb`，密码在 `backend/.env` 的 `DB_PASSWORD` 字段。
+也可以用 VS Code 的 Database Client 插件连接 `localhost:5433`，用户名 `ragbkb`，密码在 `backend/.env` 的 `DB_PASSWORD` 字段。
+
+> 注意：宿主机 5432 端口被本机 PostgreSQL 18 服务（`postgresql-x64-18`）占用，所以 Docker 里的 PostgreSQL 映射到 **5433**，不要改回 5432。
 
 ---
 
