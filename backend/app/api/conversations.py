@@ -41,12 +41,12 @@ from app.services.llm_service import (
     SYSTEM_PROMPT,
     build_context,
     extract_citations,
+    DEEPSEEK_MODEL,
 )
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/conversations", tags=["会话管理"])
-
 
 # ==================== 会话 CRUD ====================
 
@@ -424,7 +424,7 @@ async def _generate_with_history(
     messages.append({"role": "user", "content": current_prompt})
 
     response = await client.chat.completions.create(
-        model="deepseek-chat",
+        model=DEEPSEEK_MODEL,
         messages=messages,
         temperature=0.7,
         max_tokens=2048,
@@ -461,7 +461,7 @@ async def _generate_stream_with_history(
     messages.append({"role": "user", "content": current_prompt})
 
     stream = await client.chat.completions.create(
-        model="deepseek-chat",
+        model=DEEPSEEK_MODEL,
         messages=messages,
         temperature=0.7,
         max_tokens=2048,

@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 # DeepSeek 模型名称
-DEEPSEEK_MODEL = "deepseek-chat"
+DEEPSEEK_MODEL = settings.DEEPSEEK_MODEL
 
 # 系统提示词（告诉 AI 它的角色和规则）
 SYSTEM_PROMPT = """你是一个企业知识库问答助手。请根据提供的参考资料回答用户问题。
@@ -119,9 +119,20 @@ def build_messages(question: str, chunks: List[dict]) -> list:
 
 
 def get_client() -> AsyncOpenAI:
-    """获取 DeepSeek 客户端（OpenAI 兼容）"""
-    if not settings.DEEPSEEK_API_KEY:
-        raise ExternalServiceError("DeepSeek API Key 未配置，请在 .env 中设置 DEEPSEEK_API_KEY")
+    """获取 LLM 客户端（OpenAI 兼容接口，可指向百炼 / DeepSeek 等平台）"""
+    missing = [
+        name
+        for name, value in (
+            ("DEEPSEEK_API_KEY", settings.DEEPSEEK_API_KEY),
+            ("DEEPSEEK_BASE_URL", settings.DEEPSEEK_BASE_URL),
+            ("DEEPSEEK_MODEL", settings.DEEPSEEK_MODEL),
+        )
+        if not value
+    ]
+    if missing:
+        raise ExternalServiceError(
+            f"LLM 配置缺失：请在 backend/.env 中配置 {', '.join(missing)}"
+        )
 
     # 直连、不走系统代理（原因见 embedding_service.py 顶部注释）
     return AsyncOpenAI(

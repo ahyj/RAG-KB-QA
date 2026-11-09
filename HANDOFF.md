@@ -336,6 +336,16 @@ SELECT id, filename, status FROM documents ORDER BY id;
   2. 对外 API 的错误信息要包含可读原因（如 `文档处理失败：调用百炼 embedding 接口失败（模型 xxx）：ConnectError…`）
   3. 非关键链路（缓存、重排序）失败要降级并记 warning，关键链路（embedding、LLM）失败要抛出可读异常
 
+### 坑21：系统环境变量覆盖 .env，改了 .env 还报 401（v0.7.2新增）
+- **问题**：Windows 系统里残留了 `DEEPSEEK_API_KEY`（旧 Key，以前可能 `setx` 过）。pydantic-settings 默认优先级是"环境变量 > .env"，所以后端实际用的是**旧 Key**，去请求新的百炼地址，百炼返回 `401 Invalid API-key provided`，看起来像"改了配置没生效"
+- **排查方法**：
+  1. 分别查系统级和用户级：`[Environment]::GetEnvironmentVariable('DEEPSEEK_API_KEY','Machine')` / `'User'`
+  2. 看后端启动日志：现在启动时会打印 `LLM 配置: base_url=... | model=... | key=xxxxxx***`
+- **解决**：
+  1. `config.py` 用 `settings_customise_sources` 把优先级改成 **.env > 系统环境变量 > 默认值**，冲突时启动日志会打 warning
+  2. 建议顺手删掉系统里的旧环境变量（系统属性 → 环境变量；管理员命令行 `setx DEEPSEEK_API_KEY "" /M`）
+- **教训**：**"改了 .env 不生效" 第一件事先查系统环境变量**；代码里不要写死真实 Key（仓库是公开的）
+
 ---
 
 ## 八、Agent 说明
