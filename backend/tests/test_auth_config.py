@@ -28,6 +28,16 @@ _TEST_JWT_SECRET = "offline-unit-test-jwt-secret-not-a-real-key"
 os.environ.setdefault("JWT_SECRET_KEY", _TEST_JWT_SECRET)
 
 from app.core import config as config_module  # noqa: E402
+
+# 模块级 get_settings() 也必须禁用 dotenv，不能依赖工作区恰好没有 .env。
+with pytest.MonkeyPatch.context() as _import_patch:
+    _import_patch.setattr(
+        config_module, "Settings",
+        partial(config_module.Settings, _env_file=None, JWT_SECRET_KEY=_TEST_JWT_SECRET),
+    )
+    config_module.get_settings.cache_clear()
+    config_module.get_settings()
+
 from app.core import init_admin as init_admin_module  # noqa: E402
 from app.core import security as security_module  # noqa: E402
 from app.core.config import (  # noqa: E402
@@ -274,6 +284,70 @@ class TestFirstAdminPassword:
 
         assert db.added == []
         assert db.flush_count == 0
+
+    @pytest.mark.parametrize("password", ["", "Offline-Test-Strong-Pass-9x"])
+    async def test_existing_regular_user_is_configuration_conflict(self, monkeypatch, password):
+        monkeypatch.setattr(
+            init_admin_module, "settings", make_settings(ADMIN_PASSWORD=password)
+        )
+        existing = User(id=7, username="admin", password_hash="unchanged-hash", role=UserRole.USER)
+        db = _FakeSession(existing_admin=existing)
+
+        with pytest.raises(InsecureConfigError, match="ADMIN_USERNAME.*配置冲突"):
+            await init_admin_user(db)
+
+        assert db.existing_admin is existing
+        assert (existing.id, existing.username, existing.password_hash, existing.role) == (
+            7, "admin", "unchanged-hash", UserRole.USER,
+        )
+        assert db.added == []
+        assert db.flush_count == 0
+
+
+def test_debug_sql_hides_bound_parameters(monkeypatch, caplog):
+    """用实际应用引擎参数驱动 SQLite 替身，验证成功 SQL 和失败异常的参数隐藏。"""
+    import runpy
+    import sqlalchemy.ext.asyncio
+    from pathlib import Path
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.exc import StatementError
+    from app.core import database
+
+    options = {}
+
+    def capture_engine(_url, **kwargs):
+        options.update(kwargs)
+        return database.engine
+
+    monkeypatch.setattr(config_module, "get_settings", lambda: make_settings(DEBUG=True))
+    monkeypatch.setattr(sqlalchemy.ext.asyncio, "create_async_engine", capture_engine)
+    runpy.run_path(str(Path(database.__file__)))
+    assert options["echo"] is True
+    assert options.get("hide_parameters") is True
+
+    engine = create_engine(
+        "sqlite:///:memory:", echo=options["echo"], hide_parameters=options["hide_parameters"]
+    )
+    secret = "synthetic-password-hash-must-not-appear"
+    try:
+        with caplog.at_level(logging.INFO, logger="sqlalchemy.engine.Engine"):
+            with engine.connect() as connection:
+                assert connection.execute(text("SELECT :secret"), {"secret": secret}).scalar_one() == secret
+                with pytest.raises(StatementError) as exc_info:
+                    connection.execute(text("SELECT * FROM missing_table WHERE value = :secret"), {"secret": secret})
+            logger = logging.getLogger("offline.sql.failure")
+            logger.error(
+                "SQL failed: %s", exc_info.value,
+                exc_info=(type(exc_info.value), exc_info.value, exc_info.value.__traceback__),
+            )
+
+        assert "SELECT" in caplog.text
+        assert "SQL parameters hidden" in caplog.text
+        assert secret not in caplog.text
+        assert secret not in str(exc_info.value)
+        assert "SQL parameters hidden" in str(exc_info.value)
+    finally:
+        engine.dispose()
 
 
 # ==================== 首次管理员密码校验函数 ====================

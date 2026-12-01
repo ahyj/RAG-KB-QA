@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.models.user import User, UserRole
 from app.core.security import hash_password
-from app.core.config import get_settings, validate_first_admin_password
+from app.core.config import InsecureConfigError, get_settings, validate_first_admin_password
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -36,6 +36,11 @@ async def init_admin_user(db: AsyncSession):
     admin = result.scalar_one_or_none()
 
     if admin is not None:
+        if admin.role != UserRole.ADMIN:
+            raise InsecureConfigError(
+                "启动失败：ADMIN_USERNAME 配置冲突，同名账号不是管理员。"
+                "请配置其他管理员用户名；现有账号及角色保持不变。"
+            )
         # 已有管理员：不校验 ADMIN_PASSWORD，避免老部署因为没配密码而起不来
         logger.info("管理员账号已存在: %s", settings.ADMIN_USERNAME)
         return

@@ -25,6 +25,7 @@ DATABASE_URL_SYNC = (
 engine = create_async_engine(
     DATABASE_URL,
     echo=settings.DEBUG,       # 开发环境打印SQL日志
+    hide_parameters=True,      # SQL 日志和异常不输出绑定参数（含密码哈希）
     pool_size=20,              # 连接池大小
     max_overflow=10,           # 最大溢出连接数
     pool_pre_ping=True,        # 连接前检查可用性

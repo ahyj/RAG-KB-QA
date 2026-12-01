@@ -1,6 +1,6 @@
 # 企业 RAG 改造任务单 · P0
 
-状态：待用户确认。确认后先派后端-备用执行第 1 项。
+状态：第 1 项返修已实现并自测，待独立复验和代码审查；第 2 项尚未开始。
 
 ## 分支与交付
 
@@ -15,7 +15,7 @@
 - **输入与文件范围**：现有配置、JWT 签发和验签、管理员初始化。主要涉及 `backend/app/core/config.py` 和 `backend/app/core/init_admin.py`，以及相关配置示例、测试和本文件。
 - **输出**：配置与启动校验改动、离线测试结果、一笔已推送提交。
 - **验收**：JWT 密钥缺失或仍为旧默认值时启动失败，提示不含密钥。已有管理员的环境可正常启动，首次初始化缺少有效密码时明确失败。有效配置能完成登录与验签。
-- [x] 已完成（后端-备用实现并自测；测试与代码审查按流程随后安排）。
+- [ ] 返修已实现并自测，待独立复验和代码审查，尚未验收。
 
 ### 第 1 项交付记录（后端-备用）
 
@@ -37,6 +37,24 @@
   - 登录接口端到端（真实登录请求）未实测，只验证了 `create_access_token` + `decode_access_token` 往返与换密钥后验签失败。
   - 现有 `shared_client` 相关用例依赖真实数据库，本次未跑，回归需等数据库可用后补。
   - `HANDOFF.md` 里仍写着“admin/123456 自动创建”和旧密钥说明，本次未改，待文档环节同步。
+
+### 第 1 项返修记录（2026-12-01，待复验）
+
+- 接手核验：独立工作区 `lookdown`，分支 `refactor/p0-security`，工作区干净；本地 HEAD 与 `git ls-remote origin refs/heads/refactor/p0-security` 均为 `dd12338571a72860eca231fa91296f72ec87c654`。
+- 本次仅增加两处运行时代码防御：
+  - `init_admin_user()` 对配置用户名对应的现有账号核对 `UserRole.ADMIN`；同名普通用户抛 `InsecureConfigError`，明确报告 `ADMIN_USERNAME` 配置冲突，不修改记录、密码哈希或角色。已有管理员仍免初始密码。
+  - 异步 SQLAlchemy 引擎设置 `hide_parameters=True`，保留显式 `DEBUG=True` 的 SQL echo，但隐藏 SQL 日志和 SQLAlchemy 异常格式化中的绑定参数；不涉及第 2 项的默认 DEBUG。
+- 测试使用合成配置，模块导入前也通过 `_env_file=None` 禁用 dotenv；未读取真实 `.env`，未连接生产、PostgreSQL、Redis 或模型服务。未改变数据库结构或删除数据。
+- 回归证据：
+  - 新增测试先在修复前运行：**3 failed, 17 passed**，分别复现普通用户误放行（空密码与有效密码两种）及引擎未隐藏参数。
+  - 修复后运行 `E:/developProject/VSCode/RAG问答/.venv/Scripts/python.exe -m pytest tests/test_auth_config.py tests/test_auth_offline.py -q`（目录 `backend/`）：**31 passed, 2 warnings in 6.79s**。
+  - 20 条配置测试覆盖空库创建与密码哈希验证、已有管理员免密码、同名普通用户拒绝且原记录保持、JWT 签发验签；SQL 测试拦截实际应用引擎构造参数，在显式 DEBUG 下驱动内存 SQLite，检查成功查询日志与失败 SQL 异常不出现合成绑定值。
+  - `test_auth_offline.py` 复用原 `test_auth.py` 的 11 条用例，以内存 SQLite 和最小异步会话适配器运行真实认证路由及鉴权依赖，覆盖注册、重复注册、输入校验、登录、修改密码、获取当前用户和无令牌拒绝；不启动完整应用 lifespan。
+- 待复验与边界：
+  - 待独立测试和代码审查；未做真实 PostgreSQL/asyncpg、完整应用启动或生产端到端验证，不能以 SQLite 替身结果替代这些验收。
+  - `hide_parameters` 隐藏 SQLAlchemy 展示的绑定参数，不负责清洗 SQL 文本中的字面量、驱动自身错误正文或其他应用日志；生产日志仍需按真实驱动复验。
+  - 两条现有弃用警告来自 Pydantic class-based config 与 pytest-asyncio 自定义 event_loop，未扩大范围修复。
+  - 本次追加一笔提交并正常推送同一分支；具体提交 SHA 与远端 HEAD 核验以交付报告为准，不强推、不建 PR。
 
 ## 2. 默认关闭 DEBUG
 
