@@ -304,7 +304,8 @@ class TestFirstAdminPassword:
         assert db.flush_count == 0
 
 
-def test_debug_sql_hides_bound_parameters(monkeypatch, caplog):
+@pytest.mark.parametrize("debug", [None, True])
+def test_debug_sql_hides_bound_parameters(monkeypatch, caplog, debug):
     """用实际应用引擎参数驱动 SQLite 替身，验证成功 SQL 和失败异常的参数隐藏。"""
     import runpy
     import sqlalchemy.ext.asyncio
@@ -319,15 +320,21 @@ def test_debug_sql_hides_bound_parameters(monkeypatch, caplog):
         options.update(kwargs)
         return database.engine
 
-    monkeypatch.setattr(config_module, "get_settings", lambda: make_settings(DEBUG=True))
+    monkeypatch.delenv("DEBUG", raising=False)
+    if debug is True:
+        monkeypatch.setenv("DEBUG", "true")
+    settings = make_settings()
+    assert settings.DEBUG is (debug is True)
+    monkeypatch.setattr(config_module, "get_settings", lambda: settings)
     monkeypatch.setattr(sqlalchemy.ext.asyncio, "create_async_engine", capture_engine)
     runpy.run_path(str(Path(database.__file__)))
-    assert options["echo"] is True
+    assert options["echo"] is (debug is True)
     assert options.get("hide_parameters") is True
 
     engine = create_engine(
         "sqlite:///:memory:", echo=options["echo"], hide_parameters=options["hide_parameters"]
     )
+    assert engine.echo is (debug is True)
     secret = "synthetic-password-hash-must-not-appear"
     try:
         with caplog.at_level(logging.INFO, logger="sqlalchemy.engine.Engine"):

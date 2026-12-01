@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     # 应用基础配置
     APP_NAME: str = "RAG-KB-QA"
     APP_VERSION: str = "0.1.0"
-    DEBUG: bool = True
+    DEBUG: bool = False
 
     # 数据库配置
     DB_HOST: str = "localhost"

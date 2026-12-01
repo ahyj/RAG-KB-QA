@@ -1,6 +1,6 @@
 # 企业 RAG 改造任务单 · P0
 
-状态：第 1 项返修已实现并自测，待独立复验和代码审查；第 2 项尚未开始。
+状态：第 1 项独立复验通过（真实 PostgreSQL 未核实）；第 2 项已实现并自测，待独立复验；第 3 项尚未开始。
 
 ## 分支与交付
 
@@ -15,7 +15,7 @@
 - **输入与文件范围**：现有配置、JWT 签发和验签、管理员初始化。主要涉及 `backend/app/core/config.py` 和 `backend/app/core/init_admin.py`，以及相关配置示例、测试和本文件。
 - **输出**：配置与启动校验改动、离线测试结果、一笔已推送提交。
 - **验收**：JWT 密钥缺失或仍为旧默认值时启动失败，提示不含密钥。已有管理员的环境可正常启动，首次初始化缺少有效密码时明确失败。有效配置能完成登录与验签。
-- [ ] 返修已实现并自测，待独立复验和代码审查，尚未验收。
+- [x] 独立复验通过（`892cb0d`，31 项通过；真实 PostgreSQL 未核实）。
 
 ### 第 1 项交付记录（后端-备用）
 
@@ -38,7 +38,9 @@
   - 现有 `shared_client` 相关用例依赖真实数据库，本次未跑，回归需等数据库可用后补。
   - `HANDOFF.md` 里仍写着“admin/123456 自动创建”和旧密钥说明，本次未改，待文档环节同步。
 
-### 第 1 项返修记录（2026-12-01，待复验）
+### 第 1 项返修记录（2026-12-01，独立复验通过）
+
+- 后续独立复验：按协调者确认，提交 `892cb0d8724366ca519ea82692e4a0672cbddb9a` 的 31 项离线测试通过；真实 PostgreSQL 未核实。以下保留原交付时的自测证据与边界。
 
 - 接手核验：独立工作区 `lookdown`，分支 `refactor/p0-security`，工作区干净；本地 HEAD 与 `git ls-remote origin refs/heads/refactor/p0-security` 均为 `dd12338571a72860eca231fa91296f72ec87c654`。
 - 本次仅增加两处运行时代码防御：
@@ -51,7 +53,7 @@
   - 20 条配置测试覆盖空库创建与密码哈希验证、已有管理员免密码、同名普通用户拒绝且原记录保持、JWT 签发验签；SQL 测试拦截实际应用引擎构造参数，在显式 DEBUG 下驱动内存 SQLite，检查成功查询日志与失败 SQL 异常不出现合成绑定值。
   - `test_auth_offline.py` 复用原 `test_auth.py` 的 11 条用例，以内存 SQLite 和最小异步会话适配器运行真实认证路由及鉴权依赖，覆盖注册、重复注册、输入校验、登录、修改密码、获取当前用户和无令牌拒绝；不启动完整应用 lifespan。
 - 待复验与边界：
-  - 待独立测试和代码审查；未做真实 PostgreSQL/asyncpg、完整应用启动或生产端到端验证，不能以 SQLite 替身结果替代这些验收。
+  - 交付时待独立测试和代码审查；后续独立测试结果见本节开头。未做真实 PostgreSQL/asyncpg、完整应用启动或生产端到端验证，不能以 SQLite 替身结果替代这些验收。
   - `hide_parameters` 隐藏 SQLAlchemy 展示的绑定参数，不负责清洗 SQL 文本中的字面量、驱动自身错误正文或其他应用日志；生产日志仍需按真实驱动复验。
   - 两条现有弃用警告来自 Pydantic class-based config 与 pytest-asyncio 自定义 event_loop，未扩大范围修复。
   - 本次追加一笔提交并正常推送同一分支；具体提交 SHA 与远端 HEAD 核验以交付报告为准，不强推、不建 PR。
@@ -63,7 +65,19 @@
 - **输入与文件范围**：`backend/app/core/config.py`、现有 DEBUG 与 SQL 日志配置、相关测试及本文件。
 - **输出**：默认值调整、离线测试结果、一笔已推送提交。
 - **验收**：未配置 DEBUG 时为关闭，SQL echo 默认关闭。本地显式开启 DEBUG 仍生效。
-- [ ] 等待第 1 项。
+- [ ] 已实现并自测，待独立复验。
+
+### 第 2 项交付记录（2026-12-01，待复验）
+
+- 起点核验：独立工作区 `lookdown`，分支 `refactor/p0-security`，工作区干净；本地 HEAD 和远端分支 HEAD 均为 `892cb0d8724366ca519ea82692e4a0672cbddb9a`。
+- 最小运行时改动：`backend/app/core/config.py` 的 `Settings.DEBUG` 默认值从 `True` 改为 `False`；现有 SQL 引擎继续使用 `echo=settings.DEBUG` 和 `hide_parameters=True`，无需修改数据库模块。
+- 配置示例检查：仓库跟踪的唯一环境配置示例为 `backend/.env.example`，未设置 DEBUG，不会覆盖本次默认值，因此不修改示例。显式环境变量 `DEBUG=true` 仍可开启；现有 `.env` 优先级不变，本次未读取或修改真实 `.env`。
+- 回归测试：复用 `test_auth_config.py` 的 SQL 日志与异常脱敏测试，参数化覆盖 DEBUG 未设置与环境变量显式开启；两种情况下均核验实际应用引擎构造参数、SQLite 替身引擎 echo 和参数隐藏，以及 SQL 日志和异常 traceback 不含合成绑定值。
+- 实测证据（在 `backend/`，使用项目 `.venv` Python）：
+  - 修复前：`python -m pytest tests/test_auth_config.py -q -k debug` 得到 **1 failed, 1 passed, 19 deselected**，失败点为未设置 DEBUG 时仍为 `True`。
+  - 修复后：`python -m pytest tests/test_auth_config.py tests/test_auth_offline.py -q` 得到 **32 passed, 2 warnings in 5.81s**，含第 1 项全部离线认证回归和新增默认关闭分支。
+- 交付方式：在同一分支追加独立提交并正常推送，具体提交与远端核验 SHA 以交付报告为准；无强推、无 PR。
+- 边界：测试均使用 `_env_file=None` 合成配置和隔离替身；未触达生产、未改数据库结构、未删数据、未处理会话缓存。真实 PostgreSQL/asyncpg、完整应用启动和生产端到端仍未核实；两条既有弃用警告未改，`hide_parameters` 对驱动错误正文和 SQL 字面量的限制仍适用。
 
 ## 3. 停用会话共用的答案缓存
 
