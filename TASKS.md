@@ -1,42 +1,57 @@
-# 企业 RAG 知识库问答系统任务单
+# 企业 RAG 改造任务单 · P0
 
-状态：待用户确认。确认后由用户按派工提示词逐个启动 bot。任务 A 完成后才能启动任务 B。
+状态：待用户确认。确认后先派后端-备用执行第 1 项。
 
-项目环境：Python、FastAPI、PostgreSQL/pgvector、Redis、Docker Compose。模型服务为 DeepSeek（LLM）和阿里云百炼（embedding）。
+## 分支与交付
 
-## 任务 A · RAG 检索链路现状说明
+- 从项目当前本地 `master` 核对起点提交，确认后新建 `refactor/p0-security` 分支，在该分支完成改造。
+- 一次只做一项。每项验证通过后更新本文件的状态和验证结果，单独提交并推送该分支。向项目经理交付提交 SHA、远端推送结果和测试证据，再开始下一项。
+- 每项先由后端-备用实现并自测。交付后，项目经理按需依次安排测试和代码审查。涉及生产配置、凭据轮换或数据库结构的实际变更，单独请用户确认。
 
-- 目标：梳理问题输入到答案输出的实际调用链，给任务 B 提供评测依据。
-- 负责角色：架构师（Claude Code / 中转 Claude）。
-- 输入：项目现有源码及相关配置，以实际调用路径和生效参数为依据。
-- 输出：[RAG 检索链路现状说明](docs/specs/RAG%20检索链路现状说明.md)。
-- 验收标准：按调用顺序记录每一步及所调用的模块，标明关键参数及其代码或配置出处，包括分块大小、top-k、融合权重等。无法从现有材料核实的写「待核实」，不猜测；任务 A 完成前逐项补结论，或划掉并写明原因。
-- 影响文件范围：只新增 `docs/specs/RAG 检索链路现状说明.md`。源码及配置只读，零代码改动。
+## 1. 移除固定认证凭据
 
-## 任务 B · 最小检索评测脚本
+- **目标**：要求显式配置 JWT 签名密钥。首次初始化管理员时要求显式提供初始密码。
+- **负责角色**：后端-备用。
+- **输入与文件范围**：现有配置、JWT 签发和验签、管理员初始化。主要涉及 `backend/app/core/config.py` 和 `backend/app/core/init_admin.py`，以及相关配置示例、测试和本文件。
+- **输出**：配置与启动校验改动、离线测试结果、一笔已推送提交。
+- **验收**：JWT 密钥缺失或仍为旧默认值时启动失败，提示不含密钥。已有管理员的环境可正常启动，首次初始化缺少有效密码时明确失败。有效配置能完成登录与验签。
+- [x] 已完成（后端-备用实现并自测；测试与代码审查按流程随后安排）。
 
-- 目标：用固定样例核对检索命中和引用正确性。
-- 负责角色：开发-后端（Pi / Our Free Model 免费池）。任务 A 完成后开始。
-- 输入：任务 A 的规格、现有检索入口及可复现的知识库样本。
-- 输出：一个最小可运行的评测脚本，内置 5–10 条固定自测问答及预期命中依据和引用，并在交付说明中给出运行命令和必要前置条件。
-- 验收标准：在满足前置条件的项目环境中，一条命令即可跑通全部样例。脚本按固定顺序输出每条的「命中／未命中」和「引用正确／不正确」，不输出额外指标，不改业务逻辑。
-- 影响文件范围：仅新增一个评测脚本文件，沿用仓库现有脚本目录约定。固定样例随脚本交付。
+### 第 1 项交付记录（后端-备用）
 
-### 任务 B 交付记录（后端-备用接手，2026-02-19）
+- 分支：`refactor/p0-security`，起点 `e2021e51ebbe3151029a5d9971e0a8cf39cfea98`（派工时的本地 `master` HEAD）。
+- 提交：本分支 HEAD 上的一笔提交，父提交为上迹起点。为避免自指涉，文件里不写死自身 SHA，提交 SHA 以交付报告和 `git log -1 --format=%H -- TASKS.md` 为准；已推送 `origin refactor/p0-security`。
+- 改动文件：
+  - `backend/app/core/config.py`：`JWT_SECRET_KEY`、`ADMIN_PASSWORD` 的可用默认值已删除（改为空串）；新增 `InsecureConfigError`、`validate_jwt_secret_key()`、`validate_first_admin_password()`；`get_settings()` 内对 JWT 密钥统一把关（仍为 `lru_cache` 单例，调用方式不变）。
+  - `backend/app/core/init_admin.py`：只在“库里没有管理员”时校验 `ADMIN_PASSWORD`；已有管理员直接放行；创建日志只记用户名，不再输出密码。
+  - `backend/.env.example`：`JWT_SECRET_KEY` / `ADMIN_PASSWORD` 改为空值，并注明必填条件与生成方式（`openssl rand -hex 32`）。
+  - `backend/tests/test_auth_config.py`：新增 17 条离线测试。
+  - `TASKS.md`：本条记录。
+- 验证命令与实测结果（在 worktree 的 `backend/` 目录执行，python 为项目 `.venv`）：
+  - `python -m pytest tests/test_auth_config.py -q` → **17 passed, 1 warning in 2.14s**。全程不连数据库、不连 Redis、不调外部模型接口（数据库会话用假替身）。
+  - `python -m pytest tests -q --collect-only` → **72 tests collected in 3.60s**（原 55 条 + 新增 17 条）。
+  - 启动校验人工验证（导入 `app.main`）：未配置 / 空串 / 旧固定默认值三种情况均抛 `InsecureConfigError`，报错只说“需要显式配置 JWT_SECRET_KEY”，不含密钥内容（连前缀也没有）；改为随机密钥后导入通过。
+- 未实测 / 已知限制：
+  - 本机 Docker 未启动，PostgreSQL 与 Redis 均连不上，**全量 `pytest tests` 未执行**（按预期跑不通），只做了 `--collect-only` 收集校验。
+  - “已有管理员 + 未配置 `ADMIN_PASSWORD` 能正常启动”只在单测层用假数据库替身验证，未在真实数据库上做启动实测。
+  - 登录接口端到端（真实登录请求）未实测，只验证了 `create_access_token` + `decode_access_token` 往返与换密钥后验签失败。
+  - 现有 `shared_client` 相关用例依赖真实数据库，本次未跑，回归需等数据库可用后补。
+  - `HANDOFF.md` 里仍写着“admin/123456 自动创建”和旧密钥说明，本次未改，待文档环节同步。
 
-> 说明：原「后端」bot 被移除，本条由替补「后端-备用」接手完成。
+## 2. 默认关闭 DEBUG
 
-- 交付物：`backend/eval_retrieval.py`（评测脚本，含 8 条固定样例）；配套自检 `backend/tests/test_eval_retrieval.py`（6 条离线断言）。
-- 运行命令：`cd backend && python eval_retrieval.py`
-- 前置条件（写在脚本文件头部）：PostgreSQL/pgvector 与 Redis 已启动（`docker.exe compose -f docker/docker-compose.yml up -d`）、backend 依赖已装、样例文档已入库为 completed、可访问 DeepSeek 与百炼。
-- 调用入口：直接复用现有 `RAGPipeline.search()`（= 查询重写 + 混合检索 + 重排序），不改任何业务逻辑。
-- 输出格式：按固定顺序逐条打印「命中 / 未命中」与「引用正确 / 引用不正确」，附一行依据（命中关键词、引用文件名）；无额外指标。
-- 已实测：`python -m py_compile` 通过；`pytest tests/test_eval_retrieval.py -q` → **6 passed**；`pytest tests --collect-only` → **55 条**（原 49 + 新增 6）。
-- **未实测**：真实检索评测未跑通。本机当前 Docker 未运行，`localhost:5433` 与 `6379` 拒绝连接，脚本按前置条件正确报出「无法连接数据库」，未产出任何样例结果。待数据库与 Redis 起来后，后端-备用可立即重跑并回填基线。
-- 已知限制：样例期望文档取自 `docs/sample-documents`，若某文档未入库，该条输出「跳过」并写明原因，不伪造命中。
+- **目标**：应用默认以 `DEBUG=False` 启动。
+- **负责角色**：后端-备用。第 1 项交付后开始。
+- **输入与文件范围**：`backend/app/core/config.py`、现有 DEBUG 与 SQL 日志配置、相关测试及本文件。
+- **输出**：默认值调整、离线测试结果、一笔已推送提交。
+- **验收**：未配置 DEBUG 时为关闭，SQL echo 默认关闭。本地显式开启 DEBUG 仍生效。
+- [ ] 等待第 1 项。
 
-## 整体验收
+## 3. 停用会话共用的答案缓存
 
-1. 测试（Pi / Our Free Model 免费池）按上述标准核对 A 的待核实项与 B 的单命令运行、样例数量及逐条输出，给出运行命令、实测结果和通过或失败结论。
-2. 代码审查（Codex / 中转 GPT）审查任务 B 的改动并给出通过结论。核心链路标注「待架构师终审」，由用户最终验收。
-3. 本轮未走 GitHub PR 流程，PR 评审角色不参与。
+- **目标**：普通和流式会话问答都不跨会话读写答案缓存。
+- **负责角色**：后端-备用。第 2 项交付后开始。
+- **输入与文件范围**：`backend/app/api/conversations.py` 与其直接依赖的缓存调用、相关测试及本文件。
+- **输出**：会话缓存改动、离线测试结果、一笔已推送提交。
+- **验收**：两个会话以不同历史提交同一句追问，普通与流式入口均使用各自上下文，预置的全局缓存答案不会被采纳，会话答案不会写回共享缓存。独立问答入口的既有缓存行为通过回归检查。
+- [ ] 等待第 2 项。
