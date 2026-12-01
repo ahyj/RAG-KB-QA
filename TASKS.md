@@ -1,6 +1,6 @@
 # 企业 RAG 改造任务单 · P0
 
-状态：第 1 项独立复验通过（真实 PostgreSQL 未核实）；第 2 项已实现并自测，待独立复验；第 3 项尚未开始。
+状态：第 1、2 项独立复验通过（真实 PostgreSQL 未核实）；第 3 项已实现并自测，待独立复验。
 
 ## 分支与交付
 
@@ -65,9 +65,11 @@
 - **输入与文件范围**：`backend/app/core/config.py`、现有 DEBUG 与 SQL 日志配置、相关测试及本文件。
 - **输出**：默认值调整、离线测试结果、一笔已推送提交。
 - **验收**：未配置 DEBUG 时为关闭，SQL echo 默认关闭。本地显式开启 DEBUG 仍生效。
-- [ ] 已实现并自测，待独立复验。
+- [x] 独立复验通过（`bd0f469`，32 项通过；真实 PostgreSQL 未核实）。
 
-### 第 2 项交付记录（2026-12-01，待复验）
+### 第 2 项交付记录（2026-12-01，独立复验通过）
+
+- 后续独立复验：按协调者确认，提交 `bd0f469c8119846ffd80251bd73f106fed29c87d` 的 32 项离线测试通过；真实 PostgreSQL 未核实。以下保留原交付时的自测证据与边界。
 
 - 起点核验：独立工作区 `lookdown`，分支 `refactor/p0-security`，工作区干净；本地 HEAD 和远端分支 HEAD 均为 `892cb0d8724366ca519ea82692e4a0672cbddb9a`。
 - 最小运行时改动：`backend/app/core/config.py` 的 `Settings.DEBUG` 默认值从 `True` 改为 `False`；现有 SQL 引擎继续使用 `echo=settings.DEBUG` 和 `hide_parameters=True`，无需修改数据库模块。
@@ -86,4 +88,18 @@
 - **输入与文件范围**：`backend/app/api/conversations.py` 与其直接依赖的缓存调用、相关测试及本文件。
 - **输出**：会话缓存改动、离线测试结果、一笔已推送提交。
 - **验收**：两个会话以不同历史提交同一句追问，普通与流式入口均使用各自上下文，预置的全局缓存答案不会被采纳，会话答案不会写回共享缓存。独立问答入口的既有缓存行为通过回归检查。
-- [ ] 等待第 2 项。
+- [ ] 已实现并自测，待独立复验。
+
+### 第 3 项交付记录（2026-12-01，待复验）
+
+- 起点核验：独立工作区 `lookdown`，分支 `refactor/p0-security`，工作区干净；本地 HEAD 与远端分支 HEAD 均为 `bd0f469c8119846ffd80251bd73f106fed29c87d`。
+- 运行时仅修改 `backend/app/api/conversations.py`：移除普通、流式会话入口的共享答案缓存读取及命中分支，移除流式生成后的 `pipeline.save_cache()`；删除因此不再使用的缓存导入。会话仍保存问题、读取该会话历史、检索、结合历史生成、保存回答与引用并提交；JSON 字段和 SSE 文本、引用事件、结束标记不变。
+- 复用现有 `RAGPipeline.search()`；核对该方法仅进行重写、检索与重排序，不读写答案缓存。`qa.py`、`rag_pipeline.py` 与 `cache_service.py` 未修改，独立问答既有缓存行为保留；不新增缓存开关或会话专用缓存。
+- 新增 `backend/tests/test_conversation_cache_offline.py`，合成配置通过 `_env_file=None` 禁止读取 dotenv；数据库、检索、缓存和 LLM 客户端使用隔离替身，执行真实 FastAPI 路由、历史消息组装、RAG 编排及响应序列化，不启动完整应用 lifespan。
+- 实测证据（`backend/`，Python 为 `E:/developProject/VSCode/RAG问答/.venv/Scripts/python.exe`）：
+  - 修复前：`python -m pytest tests/test_conversation_cache_offline.py -q` 得到 **4 failed, 3 passed, 4 warnings**，复现普通/流式会话直接采用预置共享答案，以及未命中时仍访问共享缓存；3 条独立问答缓存用例通过。
+  - 修复后：`python -m pytest tests/test_conversation_cache_offline.py tests/test_auth_config.py tests/test_auth_offline.py -q` 得到 **39 passed, 5 warnings in 8.09s**，含全部 32 条认证与配置离线回归。
+  - 会话 4 条参数化测试覆盖普通/流式入口和缓存预置/未命中两种状态；每条对不同历史的两个会话提交相同追问，核对 LLM 实际收到的双方历史、各自生成的不同回答、引用、消息 ID、SSE 事件及完成标记、消息保存与提交，断言共享缓存读写次数均为零。
+  - 独立问答 3 条回归分别覆盖普通入口命中缓存不回写、未命中生成后回写，以及流式入口保持原先不读缓存但生成后回写；使用实际 RAG 缓存编排和隔离的读写替身。
+- 交付：本项单独提交并正常推送原分支，提交及远端核验 SHA 见交付报告；不强推、不建 PR。
+- 边界：未读取真实 `.env`、未触达生产、未清理实际缓存、未改数据库结构、未删数据。真实 PostgreSQL、Redis、模型服务及完整应用端到端未核实；现存共享缓存条目仍保留且独立问答仍可读取。5 条警告来自已有 Pydantic class-based config 和 pytest-asyncio event_loop 弃用项，未扩大范围处理。
