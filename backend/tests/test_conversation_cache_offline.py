@@ -1,5 +1,7 @@
 """会话答案缓存隔离与独立问答回归，不读 dotenv、不连接外部服务。"""
 import json
+import fnmatch
+import hashlib
 from functools import partial
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -163,3 +165,73 @@ async def test_standalone_stream_keeps_cache_write(isolated_qa):
     assert response.text.endswith("data: [DONE]\n\n")
     state.cache_read.assert_not_awaited()
     state.cache_write.assert_awaited_once_with(QUESTION, "独立问答生成答案", CITATIONS)
+
+
+@pytest.fixture
+def namespace_cache(monkeypatch):
+    """仅模拟 Redis 键空间，执行实际缓存服务，绝不连接 Redis。"""
+    legacy_key = "rag:cache:" + hashlib.md5(QUESTION.encode()).hexdigest()
+    legacy_entry = json.dumps({
+        "question": QUESTION, "answer": "历史会话私有答案",
+        "citations": [], "embedding": [1.0, 0.0],
+    })
+    entries = {legacy_key: legacy_entry}
+
+    def setex(key, _ttl, value):
+        entries[key] = value
+
+    def delete(*keys):
+        for key in keys:
+            del entries[key]
+
+    redis = SimpleNamespace(
+        keys=AsyncMock(side_effect=lambda pattern: [key for key in entries if fnmatch.fnmatchcase(key, pattern)]),
+        get=AsyncMock(side_effect=entries.get),
+        setex=AsyncMock(side_effect=setex),
+        delete=AsyncMock(side_effect=delete),
+    )
+    monkeypatch.setattr(cache_service, "_get_redis", AsyncMock(return_value=redis))
+    monkeypatch.setattr(cache_service, "embed_texts", AsyncMock(return_value=[[1.0, 0.0]]))
+    return SimpleNamespace(redis=redis, entries=entries, legacy_key=legacy_key, legacy_entry=legacy_entry)
+
+
+@pytest.mark.parametrize("new_embedding", [None, [0.0, 1.0]])
+async def test_legacy_answers_are_invisible_without_fallback(namespace_cache, new_embedding):
+    state = namespace_cache
+    if new_embedding is not None:
+        state.entries["rag:qa:cache:v2:unrelated"] = json.dumps({
+            "question": "无关问题", "answer": "无关答案", "citations": [], "embedding": new_embedding,
+        })
+    assert await cache_service.search_cache(QUESTION) is None
+    state.redis.keys.assert_awaited_once_with("rag:qa:cache:v2:*")
+    assert all(call.args[0].startswith("rag:qa:cache:v2:") for call in state.redis.get.await_args_list)
+    assert state.entries[state.legacy_key] == state.legacy_entry
+    state.redis.setex.assert_not_awaited()
+    state.redis.delete.assert_not_awaited()
+
+
+async def test_new_namespace_write_and_semantic_read(namespace_cache):
+    state = namespace_cache
+    await cache_service.save_to_cache(QUESTION, "新的独立问答答案", CITATIONS)
+    new_key = "rag:qa:cache:v2:" + hashlib.md5(QUESTION.encode()).hexdigest()
+    args = state.redis.setex.await_args.args
+    assert args[:2] == (new_key, cache_service.CACHE_TTL_SECONDS)
+    assert json.loads(args[2])["answer"] == "新的独立问答答案"
+    # 查询文本不同，向量相同，验证语义扫描只检索新命名空间。
+    assert await cache_service.search_cache("同义的合成追问") == {
+        "question": QUESTION, "answer": "新的独立问答答案", "citations": CITATIONS,
+    }
+    state.redis.keys.assert_awaited_once_with("rag:qa:cache:v2:*")
+    state.redis.get.assert_awaited_once_with(new_key)
+    assert state.entries[state.legacy_key] == state.legacy_entry
+    state.redis.delete.assert_not_awaited()
+
+
+async def test_clear_cache_is_scoped_to_new_namespace_in_fake_redis(namespace_cache):
+    state = namespace_cache
+    new_key = "rag:qa:cache:v2:synthetic"
+    state.entries[new_key] = "synthetic"
+    assert await cache_service.clear_cache() == 1
+    state.redis.keys.assert_awaited_once_with("rag:qa:cache:v2:*")
+    state.redis.delete.assert_awaited_once_with(new_key)
+    assert state.entries == {state.legacy_key: state.legacy_entry}

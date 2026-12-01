@@ -33,7 +33,8 @@ settings = get_settings()
 
 # 缓存配置
 CACHE_SIMILARITY_THRESHOLD = 0.85   # 相似度阈值（85%）
-CACHE_KEY_PREFIX = "rag:cache"       # Redis 键前缀
+# 独立问答使用独立版本空间，避免读取历史会话答案，也不被旧版 rag:cache:* 扫描。
+CACHE_KEY_PREFIX = "rag:qa:cache:v2"       # Redis 键前缀
 CACHE_TTL_SECONDS = 60 * 60 * 24 * 7  # 缓存有效期：7天
 
 # Redis 连接池（模块级单例，延迟初始化）
