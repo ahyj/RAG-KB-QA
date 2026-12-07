@@ -100,13 +100,13 @@ class Settings(BaseSettings):
 
     # Embedding：OpenAI 兼容 /embeddings 接口
     EMBEDDING_API_KEY: str = ""
-    EMBEDDING_BASE_URL: str = "https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings"
-    EMBEDDING_MODEL: str = "qwen3.7-text-embedding-flash"
+    EMBEDDING_BASE_URL: str = ""
+    EMBEDDING_MODEL: str = ""
 
     # Rerank：百炼 text-rerank 原生接口
     RERANK_API_KEY: str = ""
-    RERANK_BASE_URL: str = "https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank"
-    RERANK_MODEL: str = "qwen3.7-text-rerank"
+    RERANK_BASE_URL: str = ""
+    RERANK_MODEL: str = ""
 
     # 向量配置
     # 注意：qwen3.7-text-embedding-flash 最大只支持 1024 维（请求 1536 也只会返回 1024），
