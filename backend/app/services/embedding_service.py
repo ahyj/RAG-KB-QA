@@ -15,10 +15,6 @@ from app.core.errors import ExternalServiceError, describe_exception
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-# 百炼 Embedding API 地址（OpenAI 兼容接口）
-DASHSCOPE_EMBEDDING_URL = (
-    "https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings"
-)
 
 # 单次请求最大文本数
 MAX_BATCH_SIZE = 25
@@ -64,8 +60,8 @@ async def embed_texts(texts: List[str]) -> List[List[float]]:
     Raises:
         ExternalServiceError: API Key 未配置、接口调用失败、返回维度与配置不一致
     """
-    if not settings.DASHSCOPE_API_KEY:
-        raise ExternalServiceError("百炼 API Key 未配置，请在 .env 中设置 DASHSCOPE_API_KEY")
+    if not settings.EMBEDDING_API_KEY:
+        raise ExternalServiceError("Embedding API Key 未配置，请在 backend/.env 中设置 EMBEDDING_API_KEY")
 
     if not texts:
         return []
@@ -86,7 +82,7 @@ async def embed_texts(texts: List[str]) -> List[List[float]]:
         raise ExternalServiceError(
             f"Embedding 维度不匹配：接口返回 {actual_dim} 维，"
             f"配置 VECTOR_DIMENSION={settings.VECTOR_DIMENSION}；"
-            f"请让 .env 中的 VECTOR_DIMENSION 与模型（{settings.DASHSCOPE_EMBEDDING_MODEL}）支持的维度一致"
+            f"请让 .env 中的 VECTOR_DIMENSION 与模型（{settings.EMBEDDING_MODEL}）支持的维度一致"
         )
 
     logger.info(
@@ -110,12 +106,12 @@ async def _embed_batch(texts: List[str]) -> List[List[float]]:
         向量列表
     """
     headers = {
-        "Authorization": f"Bearer {settings.DASHSCOPE_API_KEY}",
+        "Authorization": f"Bearer {settings.EMBEDDING_API_KEY}",
         "Content-Type": "application/json",
     }
 
     payload = {
-        "model": settings.DASHSCOPE_EMBEDDING_MODEL,
+        "model": settings.EMBEDDING_MODEL,
         "input": texts,
         # 显式指定维度，必须与数据库 pgvector 列（VECTOR_DIMENSION）保持一致
         # 注意：qwen3.7-text-embedding-flash 最大只支持 1024 维
@@ -129,7 +125,7 @@ async def _embed_batch(texts: List[str]) -> List[List[float]]:
         try:
             async with httpx.AsyncClient(**HTTP_CLIENT_OPTIONS) as client:
                 response = await client.post(
-                    DASHSCOPE_EMBEDDING_URL,
+                    settings.EMBEDDING_BASE_URL,
                     json=payload,
                     headers=headers,
                 )
@@ -143,21 +139,21 @@ async def _embed_batch(texts: List[str]) -> List[List[float]]:
 
                 if len(vectors) != len(texts):
                     raise ExternalServiceError(
-                        f"百炼 embedding 接口返回条数不匹配：请求 {len(texts)} 条，"
-                        f"返回 {len(vectors)} 条（模型 {settings.DASHSCOPE_EMBEDDING_MODEL}）"
+                        f"Embedding 接口返回条数不匹配：请求 {len(texts)} 条，"
+                        f"返回 {len(vectors)} 条（模型 {settings.EMBEDDING_MODEL}）"
                     )
                 return vectors
 
             # 4xx（限流除外）是参数/权限问题，重试没有意义，直接给出可读错误
             if 400 <= response.status_code < 500 and response.status_code != 429:
                 raise ExternalServiceError(
-                    f"百炼 embedding 接口返回 HTTP {response.status_code}"
-                    f"（模型 {settings.DASHSCOPE_EMBEDDING_MODEL}）：{response.text[:500]}"
+                    f"Embedding 接口返回 HTTP {response.status_code}"
+                    f"（模型 {settings.EMBEDDING_MODEL}）：{response.text[:500]}"
                 )
 
             # 429 限流 / 5xx 服务端错误：记录后可重试
             last_error = ExternalServiceError(
-                f"百炼 embedding 接口返回 HTTP {response.status_code}"
+                f"Embedding 接口返回 HTTP {response.status_code}"
                 f"（第 {attempt}/{MAX_RETRIES} 次）：{response.text[:300]}"
             )
             logger.warning("%s", last_error)
@@ -167,13 +163,13 @@ async def _embed_batch(texts: List[str]) -> List[List[float]]:
         except httpx.TimeoutException as e:
             last_error = e
             logger.warning(
-                "调用百炼 embedding 接口超时（第 %d/%d 次）：%s",
+                "调用Embedding 接口超时（第 %d/%d 次）：%s",
                 attempt, MAX_RETRIES, describe_exception(e),
             )
         except Exception as e:
             last_error = e
             logger.error(
-                "调用百炼 embedding 接口异常（第 %d/%d 次）：%s",
+                "调用Embedding 接口异常（第 %d/%d 次）：%s",
                 attempt, MAX_RETRIES, describe_exception(e), exc_info=True,
             )
 
@@ -181,6 +177,6 @@ async def _embed_batch(texts: List[str]) -> List[List[float]]:
             await asyncio.sleep(attempt * 2)
 
     raise ExternalServiceError(
-        f"调用百炼 embedding 接口失败（模型 {settings.DASHSCOPE_EMBEDDING_MODEL}，"
+        f"调用Embedding 接口失败（模型 {settings.EMBEDDING_MODEL}，"
         f"已重试 {MAX_RETRIES} 次）：{describe_exception(last_error)}"
     ) from last_error

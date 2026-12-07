@@ -5,7 +5,7 @@
 
 【优先级约定】.env 文件 > 系统环境变量 > 代码默认值。
 
-为什么这样定：Windows 上如果以前用过 `setx DEEPSEEK_API_KEY ...`，系统环境变量会
+为什么这样定：Windows 上如果以前用过 `setx LLM_API_KEY ...`，系统环境变量会
 覆盖 .env，导致"明明改了 .env，程序却还在用旧 Key"（表现为接口一直 401），
 排查成本极高。所以这里显式让 .env 优先，并在两者冲突时打印警告。
 """
@@ -40,10 +40,15 @@ class InsecureConfigError(RuntimeError):
 
 # 这些配置只在 backend/.env 里维护；若系统里还存在同名环境变量，启动时给出提示
 _ENV_CONFLICT_HINT = (
-    "DEEPSEEK_API_KEY",
-    "DEEPSEEK_BASE_URL",
-    "DEEPSEEK_MODEL",
-    "DASHSCOPE_API_KEY",
+    "LLM_API_KEY",
+    "LLM_BASE_URL",
+    "LLM_MODEL",
+    "EMBEDDING_API_KEY",
+    "EMBEDDING_BASE_URL",
+    "EMBEDDING_MODEL",
+    "RERANK_API_KEY",
+    "RERANK_BASE_URL",
+    "RERANK_MODEL",
 )
 
 
@@ -85,19 +90,23 @@ class Settings(BaseSettings):
     ADMIN_USERNAME: str = "admin"
     ADMIN_PASSWORD: str = ""
 
-    # LLM 对话配置（阶段4使用）
-    # 当前接的是百炼平台的 OpenAI 兼容接口，具体 Key / 地址 / 模型名都只在 backend/.env 里配置，
-    # 代码里不放真实 Key（仓库是公开的）
-    DEEPSEEK_API_KEY: str = ""
-    DEEPSEEK_BASE_URL: str = ""
-    DEEPSEEK_MODEL: str = ""
+    # 模型配置按调用角色命名（LLM / EMBEDDING / RERANK），换厂商不用改变量名。
+    # 真实 Key 只在 backend/.env 里配置，代码里不放（仓库是公开的）
 
-    # 百炼 Embedding 配置（阶段3使用）
-    DASHSCOPE_API_KEY: str = ""
-    DASHSCOPE_EMBEDDING_MODEL: str = "qwen3.7-text-embedding-flash"
+    # LLM 对话：OpenAI 兼容接口
+    LLM_API_KEY: str = ""
+    LLM_BASE_URL: str = ""
+    LLM_MODEL: str = ""
 
-    # 百炼 Rerank 配置（阶段4使用）
-    DASHSCOPE_RERANK_MODEL: str = "qwen3.7-text-rerank"
+    # Embedding：OpenAI 兼容 /embeddings 接口
+    EMBEDDING_API_KEY: str = ""
+    EMBEDDING_BASE_URL: str = "https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings"
+    EMBEDDING_MODEL: str = "qwen3.7-text-embedding-flash"
+
+    # Rerank：百炼 text-rerank 原生接口
+    RERANK_API_KEY: str = ""
+    RERANK_BASE_URL: str = "https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank"
+    RERANK_MODEL: str = "qwen3.7-text-rerank"
 
     # 向量配置
     # 注意：qwen3.7-text-embedding-flash 最大只支持 1024 维（请求 1536 也只会返回 1024），
