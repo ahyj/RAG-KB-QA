@@ -57,7 +57,7 @@ async def ask_stream(
     提交问题，通过 SSE 流式返回回答（逐字显示）
 
     事件格式：
-    - `data: 文本片段` — 回答内容，逐 Token 推送
+    - `data: "文本片段"` — 回答内容，逐 Token 推送（JSON 编码，避免换行被拆散）
     - `event: citations` — 引用来源列表（生成完成后推送）
     - `data: [DONE]` — 回答结束标记
     """
@@ -80,7 +80,7 @@ async def ask_stream(
             full_answer = ""
             async for token in pipeline.generate(req.question):
                 full_answer += token
-                yield f"data: {token}\n\n"
+                yield f"data: {json.dumps(token, ensure_ascii=False)}\n\n"
 
             # 步骤4：保存语义缓存（相似问题下次直接命中）
             await pipeline.save_cache(req.question, full_answer)
@@ -90,11 +90,11 @@ async def ask_stream(
 
         except ValueError as e:
             logger.warning(f"问答参数错误: {e}")
-            yield f"data: {str(e)}\n\n"
+            yield f"data: {json.dumps(str(e), ensure_ascii=False)}\n\n"
             yield "data: [DONE]\n\n"
         except Exception as e:
             logger.error("流式问答异常：%s", describe_exception(e), exc_info=True)
-            yield "data: 抱歉，系统遇到错误，请稍后重试。\n\n"
+            yield f"data: {json.dumps('抱歉，系统遇到错误，请稍后重试。', ensure_ascii=False)}\n\n"
             yield "data: [DONE]\n\n"
 
     return StreamingResponse(

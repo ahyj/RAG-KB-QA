@@ -1,72 +1,83 @@
 <template>
   <div class="conversation-detail">
-    <!-- 顶部信息 -->
-    <div class="conv-header">
-      <el-button text @click="$router.push('/conversations')">
-        <el-icon><ArrowLeft /></el-icon> 返回列表
-      </el-button>
-      <span class="conv-title">{{ convTitle }}</span>
-    </div>
+    <div class="chat-col">
+      <header class="conv-header">
+        <h1>{{ convTitle }}</h1>
+        <span class="chip">检索范围：全部文档</span>
+      </header>
 
-    <!-- 消息列表 -->
-    <div class="messages-area" ref="messagesArea">
-      <div v-if="messages.length === 0" class="empty-state">
-        <p>开始对话吧</p>
-      </div>
-      <div v-for="msg in messages" :key="msg.id" class="message" :class="msg.role">
-        <div class="message-avatar">
-          <el-icon :size="28" v-if="msg.role === 'user'"><UserFilled /></el-icon>
-          <el-icon :size="28" v-else><Cpu /></el-icon>
+      <!-- 消息列表；点击回答中的 [N] 角标定位右侧原文 -->
+      <div class="messages-area" ref="messagesArea" @click="onCiteClick">
+        <div v-if="messages.length === 0 && !generating" class="empty-state">
+          <el-icon :size="48"><ChatDotRound /></el-icon>
+          <p>输入问题开始提问，可以连续追问</p>
         </div>
-        <div class="message-body">
-          <div class="message-role">{{ msg.role === 'user' ? '我' : 'AI 助手' }}</div>
-          <div class="message-content" v-html="renderMarkdown(msg.content)"></div>
-          <div v-if="msg.citations && msg.citations.length > 0" class="msg-citations">
-            <span style="color: #909399; font-size: 12px;">📖 参考：</span>
-            <el-tag v-for="c in msg.citations" :key="c.index" size="small" type="info" style="margin: 2px;">
-              [{{ c.index }}] {{ c.filename }}
-            </el-tag>
+        <div v-for="(msg, i) in messages" :key="msg.id" class="msg" :class="msg.role">
+          <div v-if="msg.role !== 'user'" class="bot">AI</div>
+          <div>
+            <div class="bubble" v-html="msg.role === 'user' ? escapeHtml(msg.content) : renderAnswer(msg.content, i)"></div>
+            <div v-if="msg.role !== 'user'" class="meta">
+              <span>📎 {{ msg.citations?.length || 0 }} 条引用</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 正在生成 -->
+        <div v-if="generating" class="msg assistant">
+          <div class="bot">AI</div>
+          <div class="bubble" v-html="renderMarkdown(streamingAnswer || '思考中...')"></div>
+        </div>
+      </div>
+
+      <!-- 输入区 -->
+      <div class="inputbar">
+        <div class="box">
+          <el-input
+            v-model="question"
+            type="textarea"
+            :autosize="{ minRows: 2, maxRows: 6 }"
+            resize="none"
+            placeholder="输入问题，可基于上文继续追问"
+            :disabled="generating"
+            @keydown.enter.exact.prevent="handleSend"
+          />
+          <div class="row">
+            <span class="hint">Enter 发送 · Shift+Enter 换行</span>
+            <el-button type="primary" @click="handleSend" :loading="generating" :disabled="!question.trim()">发送</el-button>
           </div>
         </div>
       </div>
+    </div>
 
-      <!-- 正在输入 -->
-      <div v-if="generating" class="message assistant">
-        <div class="message-avatar">
-          <el-icon :size="28"><Cpu /></el-icon>
-        </div>
-        <div class="message-body">
-          <div class="message-role">AI 助手</div>
-          <div class="message-content" v-html="renderMarkdown(streamingAnswer || '思考中...')"></div>
+    <!-- 右侧引用原文栏：显示当前选中回答的引用 -->
+    <section class="panel">
+      <h2>📖 引用原文</h2>
+      <p class="sub">点击回答中的角标定位到对应原文，便于逐条核对</p>
+      <div class="cites">
+        <div v-if="panelCitations.length === 0" class="sub">暂无引用</div>
+        <div
+          v-for="c in panelCitations"
+          :key="c.index"
+          :id="`cite-${c.index}`"
+          class="cite"
+          :class="{ act: activeCite === c.index }"
+        >
+          <div class="fn">[{{ c.index }}] {{ c.filename }}</div>
+          <blockquote>{{ c.content_summary }}</blockquote>
         </div>
       </div>
-    </div>
-
-    <!-- 输入区 -->
-    <div class="input-area">
-      <el-input
-        v-model="question"
-        placeholder="输入您的问题..."
-        @keydown.enter.ctrl="handleSend"
-        :disabled="generating"
-      >
-        <template #append>
-          <el-button type="primary" @click="handleSend" :loading="generating" :disabled="!question.trim()">
-            发送
-          </el-button>
-        </template>
-      </el-input>
-    </div>
+    </section>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, nextTick } from 'vue'
-import { useRoute } from 'vue-router'
+import { ref, computed, onMounted, nextTick, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import MarkdownIt from 'markdown-it'
 import { conversationsApi } from '../api/conversations'
 
 const route = useRoute()
+const router = useRouter()
 const md = new MarkdownIt({ breaks: true })
 
 const convTitle = ref('加载中...')
@@ -76,14 +87,65 @@ const generating = ref(false)
 const streamingAnswer = ref('')
 const messagesArea = ref(null)
 
-onMounted(async () => {
-  await loadConversation()
+onMounted(() => {
+  if (route.params.id) loadConversation()
+  else resetToNewConversation()
 })
+
+// 侧边栏切换对话时组件复用，需要重新加载；地址里没有 id 时回到空白新对话页
+let skipNextLoad = false
+watch(() => route.params.id, (id) => {
+  // 首次提问创建对话后的跳转是本次提问引起的，跳过重载以免打断正在显示的回答
+  if (skipNextLoad) {
+    skipNextLoad = false
+    return
+  }
+  if (id) loadConversation()
+  else resetToNewConversation()
+})
+
+// 地址里没有对话 id 时，只展示空白聊天页，不调用接口，避免产生空对话
+function resetToNewConversation() {
+  convTitle.value = '新对话'
+  messages.value = []
+  selectedMsg.value = null
+  activeCite.value = null
+  streamingAnswer.value = ''
+}
+
+// 右侧面板展示的回答：默认最新一条 AI 回答，点击角标后切换到该回答
+const selectedMsg = ref(null)
+const activeCite = ref(null)
+const panelCitations = computed(() => {
+  const list = messages.value
+  const msg = selectedMsg.value != null ? list[selectedMsg.value] : [...list].reverse().find(m => m.role !== 'user')
+  return msg?.citations || []
+})
+
+function escapeHtml(t) {
+  return t.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]))
+}
+
+// 把回答里的 [N] 渲染成可点击角标，data-m 记录所属消息下标
+function renderAnswer(content, msgIndex) {
+  return renderMarkdown(content).replace(/\[(\d+)\]/g, `<sup class="cite-mark" data-m="${msgIndex}" data-c="$1">$1</sup>`)
+}
+
+async function onCiteClick(e) {
+  const el = e.target.closest('.cite-mark')
+  if (!el) return
+  selectedMsg.value = Number(el.dataset.m)
+  activeCite.value = Number(el.dataset.c)
+  await nextTick()
+  document.getElementById(`cite-${activeCite.value}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
 
 async function loadConversation() {
   try {
     const res = await conversationsApi.detail(route.params.id)
     convTitle.value = res.data.title
+    selectedMsg.value = null
+    activeCite.value = null
     messages.value = res.data.messages || []
     await nextTick()
     scrollToBottom()
@@ -102,19 +164,30 @@ async function handleSend() {
   generating.value = true
   streamingAnswer.value = ''
 
-  // 添加用户消息到列表
-  messages.value.push({
-    id: Date.now(),
-    role: 'user',
-    content: q,
-    citations: null,
-  })
-  await nextTick()
-  scrollToBottom()
+  let convId = route.params.id
 
   try {
+    // 地址里没有对话 id 时，先创建对话并替换地址，再用新 id 提问
+    if (!convId) {
+      const created = await conversationsApi.create('新对话')
+      convId = created.data.id
+      convTitle.value = created.data.title
+      skipNextLoad = true
+      await router.replace(`/conversations/${convId}`)
+    }
+
+    // 添加用户消息到列表
+    messages.value.push({
+      id: Date.now(),
+      role: 'user',
+      content: q,
+      citations: null,
+    })
+    await nextTick()
+    scrollToBottom()
+
     const controller = new AbortController()
-    const response = await conversationsApi.stream(route.params.id, q, controller.signal)
+    const response = await conversationsApi.stream(convId, q, controller.signal)
     const reader = response.body.getReader()
     const decoder = new TextDecoder()
     let buffer = ''
@@ -126,21 +199,24 @@ async function handleSend() {
       if (done) break
       buffer += decoder.decode(value, { stream: true })
       const lines = buffer.split('\n')
-      buffer = ''
+      // 最后一段可能是没收完的半行，留在缓冲区等下一段拼起来再处理
+      buffer = lines.pop()
       for (const line of lines) {
-        if (line.startsWith('data: ')) {
-          const content = line.slice(6)
-          if (content === '[DONE]') continue
-          // 先尝试 JSON 解析（引用数据），失败则当文本处理
-          try {
-            const parsed = JSON.parse(content)
-            if (Array.isArray(parsed) && parsed.length > 0 && parsed[0].filename) {
-              citations = parsed
-            }
-          } catch {
-            fullAnswer += content
-            streamingAnswer.value = fullAnswer
-          }
+        if (!line.startsWith('data: ')) continue
+        const payload = line.slice(6)
+        if (payload === '[DONE]') continue
+        // 后端约定文字和引用都用 JSON 编码：字符串是回答片段，带 filename 的数组是引用
+        let parsed
+        try {
+          parsed = JSON.parse(payload)
+        } catch {
+          continue
+        }
+        if (typeof parsed === 'string') {
+          fullAnswer += parsed
+          streamingAnswer.value = fullAnswer
+        } else if (Array.isArray(parsed) && parsed.length > 0 && parsed[0].filename) {
+          citations = parsed
         }
       }
       await nextTick()
@@ -156,10 +232,10 @@ async function handleSend() {
     })
     streamingAnswer.value = ''
   } catch (e) {
-    if (e.name !== 'AbortError') {
+    if (e.name !== 'AbortError' && convId) {
       // 降级为非流式
       try {
-        const res = await conversationsApi.ask(route.params.id, q)
+        const res = await conversationsApi.ask(convId, q)
         messages.value.push({
           id: Date.now() + 1,
           role: 'assistant',
@@ -186,57 +262,54 @@ function scrollToBottom() {
 </script>
 
 <style scoped>
-.conversation-detail {
-  display: flex;
-  flex-direction: column;
-  height: calc(100vh - 100px);
-}
+.conversation-detail { display: flex; height: 100vh; }
+.chat-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .conv-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 16px;
-  background: #fff;
-  border-radius: 8px;
-  margin-bottom: 12px;
+  height: 56px; flex: none; background: #fff; border-bottom: 1px solid #e5e7eb;
+  display: flex; align-items: center; padding: 0 24px; gap: 12px;
 }
-.conv-title { font-size: 16px; font-weight: bold; }
-.messages-area {
-  flex: 1;
-  overflow-y: auto;
-  padding: 12px 0;
+.conv-header h1 { font-size: 15px; font-weight: 600; margin: 0; }
+.chip { font-size: 12px; background: #eaf1fb; color: #1e4fa8; padding: 3px 8px; border-radius: 99px; }
+.messages-area { flex: 1; overflow: auto; padding: 28px 0; }
+.msg { max-width: 760px; margin: 0 auto 22px; padding: 0 24px; display: flex; gap: 12px; }
+.msg.user { justify-content: flex-end; }
+.bubble {
+  padding: 12px 16px; border-radius: 6px; background: #fff; line-height: 1.75;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .06); max-width: 640px; white-space: normal; word-break: break-word;
 }
-.message {
-  display: flex;
-  gap: 12px;
-  margin-bottom: 16px;
-  padding: 0 16px;
+.msg.user .bubble { background: #1e4fa8; color: #fff; white-space: pre-wrap; }
+.bubble :deep(p) { margin: 0 0 6px; }
+.bubble :deep(p:last-child) { margin-bottom: 0; }
+.bubble :deep(.cite-mark) {
+  background: #eaf1fb; color: #1e4fa8; border-radius: 4px; padding: 0 5px;
+  font-size: 11px; cursor: pointer; margin: 0 2px;
 }
-.message.user { flex-direction: row-reverse; }
-.message-avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #e8f4ff;
-  flex-shrink: 0;
+.bot {
+  width: 30px; height: 30px; border-radius: 6px; background: #eaf1fb; color: #1e4fa8;
+  display: grid; place-items: center; flex: none; font-weight: 700; font-size: 13px;
 }
-.message.user .message-avatar { background: #e8f5e9; }
-.message-body {
-  max-width: 75%;
-  background: #fff;
-  padding: 12px 16px;
-  border-radius: 12px;
-  box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+.meta { font-size: 12px; color: #9ca3af; margin-top: 8px; }
+.empty-state { text-align: center; padding: 80px 0; color: #9ca3af; }
+.inputbar { padding: 12px 24px 22px; }
+.box {
+  max-width: 760px; margin: 0 auto; background: #fff; border: 1px solid #e5e7eb;
+  border-radius: 6px; padding: 12px; box-shadow: 0 4px 16px rgba(0, 0, 0, .05);
 }
-.message-role { font-size: 12px; color: #909399; margin-bottom: 4px; }
-.message-content { line-height: 1.7; }
-.msg-citations { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.input-area {
-  padding: 12px 0;
-  background: #f0f2f5;
+.box :deep(.el-textarea__inner) { box-shadow: none; padding: 0; }
+.row { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+.hint { font-size: 12px; color: #9ca3af; }
+.panel {
+  width: 340px; flex: none; background: #fff; border-left: 1px solid #e5e7eb;
+  display: flex; flex-direction: column;
 }
-.empty-state { text-align: center; padding: 60px 0; color: #c0c4cc; }
+.panel h2 { font-size: 14px; padding: 18px 18px 4px; margin: 0; }
+.sub { font-size: 12px; color: #9ca3af; padding: 0 18px 12px; margin: 0; }
+.cites { overflow: auto; padding: 0 14px 14px; }
+.cite { border: 1px solid #e5e7eb; border-radius: 6px; padding: 12px; margin-bottom: 10px; transition: .2s; }
+.cite.act { border-color: #1e4fa8; box-shadow: 0 0 0 3px #eaf1fb; }
+.fn { font-size: 12px; font-weight: 600; color: #374151; margin-bottom: 6px; }
+blockquote {
+  margin: 0; font-size: 13px; color: #4b5563; line-height: 1.65;
+  border-left: 3px solid #b9cde9; padding-left: 8px;
+}
 </style>

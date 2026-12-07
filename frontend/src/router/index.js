@@ -19,7 +19,7 @@ const routes = [
       {
         path: 'qa',
         name: 'QA',
-        component: () => import('../views/QA.vue'),
+        component: () => import('../views/ConversationDetail.vue'),
       },
       {
         path: 'knowledge',
