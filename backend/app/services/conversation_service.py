@@ -54,17 +54,23 @@ async def get_conversation_list(
     """
     uid = _user_id(user)
 
-    # 总数
+    # 总数（只统计有消息的会话，空对话不进入历史列表）
     count_result = await db.execute(
         select(func.count(Conversation.id))
-        .where(Conversation.user_id == uid)
+        .where(
+            Conversation.user_id == uid,
+            Conversation.messages.any(),
+        )
     )
     total = count_result.scalar()
 
-    # 分页查询
+    # 分页查询（同样只返回有消息的会话）
     result = await db.execute(
         select(Conversation)
-        .where(Conversation.user_id == uid)
+        .where(
+            Conversation.user_id == uid,
+            Conversation.messages.any(),
+        )
         .order_by(Conversation.updated_at.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)

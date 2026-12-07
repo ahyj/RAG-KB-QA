@@ -121,7 +121,11 @@ async def test_conversations_keep_their_own_history_without_shared_cache(isolate
         else:
             assert response.headers["content-type"].startswith("text/event-stream")
             assert response.headers["cache-control"] == "no-cache"
-            assert response.text.startswith(f"data: {answer[:2]}\n\ndata: {answer[2:]}\n\n")
+            first, rest = (
+                json.dumps(answer[:2], ensure_ascii=False),
+                json.dumps(answer[2:], ensure_ascii=False),
+            )
+            assert response.text.startswith(f"data: {first}\n\ndata: {rest}\n\n")
             assert "event: citations\ndata: " in response.text
             citation_event = response.text.split("event: citations\ndata: ", 1)[1].split("\n\n", 1)[0]
             assert json.loads(citation_event) == CITATIONS
@@ -161,7 +165,7 @@ async def test_standalone_stream_keeps_cache_write(isolated_qa):
     response = await state.client.post("/api/qa/stream", json={"question": QUESTION})
     assert response.status_code == 200
     assert "event: citations\ndata: " in response.text
-    assert "data: 独立问答\n\ndata: 生成答案\n\n" in response.text
+    assert 'data: "独立问答"\n\ndata: "生成答案"\n\n' in response.text
     assert response.text.endswith("data: [DONE]\n\n")
     state.cache_read.assert_not_awaited()
     state.cache_write.assert_awaited_once_with(QUESTION, "独立问答生成答案", CITATIONS)

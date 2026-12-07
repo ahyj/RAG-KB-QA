@@ -233,7 +233,7 @@ async def stream_in_conversation(
     在指定会话中流式提问
 
     SSE 事件格式：
-    - `data: 文本片段` — 逐Token推送
+    - `data: "文本片段"` — 逐Token推送（JSON 编码，避免换行被拆散）
     - `event: citations` — 引用来源
     - `data: [DONE]` — 完成
     """
@@ -269,7 +269,7 @@ async def stream_in_conversation(
                 history=history,
             ):
                 full_answer += token
-                yield f"data: {token}\n\n"
+                yield f"data: {json.dumps(token, ensure_ascii=False)}\n\n"
 
             # 获取引用
             citations = pipeline.citations
@@ -293,7 +293,7 @@ async def stream_in_conversation(
 
         except Exception as e:
             logger.error("会话流式问答异常：%s", describe_exception(e), exc_info=True)
-            yield f"data: 抱歉，系统遇到错误，请稍后重试。\n\n"
+            yield f"data: {json.dumps('抱歉，系统遇到错误，请稍后重试。', ensure_ascii=False)}\n\n"
             yield "data: [DONE]\n\n"
 
     return StreamingResponse(

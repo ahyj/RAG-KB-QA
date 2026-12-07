@@ -1,69 +1,49 @@
 <template>
-  <el-container class="app-container">
-    <!-- 侧边栏 -->
-    <el-aside :width="isCollapse ? '64px' : '220px'" class="sidebar">
-      <div class="logo" @click="$router.push('/')">
-        <span v-if="!isCollapse">📚 知识库问答</span>
-        <span v-else>📚</span>
+  <div class="app-container">
+    <!-- 侧边栏：导航 + 最近对话 + 用户 -->
+    <aside class="sidebar">
+      <div class="logo" @click="$router.push('/')">📚 RAG <span>知识库</span></div>
+      <el-button type="primary" class="new-btn" @click="$router.push('/qa')">
+        <el-icon><Plus /></el-icon>&nbsp;新建对话
+      </el-button>
+      <nav class="nav">
+        <router-link to="/qa" :class="{ on: activeMenu === '/qa' }"><el-icon><ChatDotRound /></el-icon>智能问答</router-link>
+        <router-link to="/knowledge" :class="{ on: activeMenu === '/knowledge' }"><el-icon><FolderOpened /></el-icon>知识库管理</router-link>
+        <router-link to="/conversations" :class="{ on: route.path === '/conversations' }"><el-icon><List /></el-icon>历史对话</router-link>
+      </nav>
+      <div class="sec">最近对话</div>
+      <div class="recent">
+        <div
+          v-for="c in recent"
+          :key="c.id"
+          class="conv"
+          :class="{ on: route.params.id == c.id }"
+          :title="c.title"
+          @click="$router.push(`/conversations/${c.id}`)"
+        >{{ c.title }}</div>
       </div>
-      <el-menu
-        :default-active="activeMenu"
-        :collapse="isCollapse"
-        router
-        background-color="#304156"
-        text-color="#bfcbd9"
-        active-text-color="#409EFF"
-      >
-        <el-menu-item index="/qa">
-          <el-icon><ChatDotRound /></el-icon>
-          <span>智能问答</span>
-        </el-menu-item>
-        <el-menu-item index="/knowledge">
-          <el-icon><FolderOpened /></el-icon>
-          <span>知识库管理</span>
-        </el-menu-item>
-        <el-menu-item index="/conversations">
-          <el-icon><List /></el-icon>
-          <span>会话记录</span>
-        </el-menu-item>
-      </el-menu>
-    </el-aside>
-
-    <!-- 主内容区 -->
-    <el-container>
-      <!-- 顶部栏 -->
-      <el-header class="topbar">
-        <div class="topbar-left">
-          <el-button
-            text
-            @click="isCollapse = !isCollapse"
-            style="font-size: 20px"
-          >
-            <el-icon><Fold v-if="!isCollapse" /><Expand v-else /></el-icon>
-          </el-button>
+      <el-dropdown @command="handleCommand" trigger="click" placement="top-start">
+        <div class="user">
+          <div class="av">{{ (userStore.user?.username || '?')[0].toUpperCase() }}</div>
+          <div>
+            <div class="uname">{{ userStore.user?.username || '未登录' }}</div>
+            <div class="urole">{{ userStore.user?.role === 'admin' ? '管理员' : '普通用户' }}</div>
+          </div>
         </div>
-        <div class="topbar-right">
-          <span class="username">{{ userStore.user?.username || '未登录' }}</span>
-          <el-dropdown @command="handleCommand">
-            <span class="avatar">
-              <el-icon :size="24"><UserFilled /></el-icon>
-            </span>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item command="password">修改密码</el-dropdown-item>
-                <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
-        </div>
-      </el-header>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item command="password">修改密码</el-dropdown-item>
+            <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
+    </aside>
 
-      <!-- 页面内容 -->
-      <el-main class="main-content">
-        <router-view />
-      </el-main>
-    </el-container>
-  </el-container>
+    <!-- 页面内容；对话详情页和新对话页自己管理布局，不加内边距 -->
+    <main class="main-content" :class="{ flush: ['ConversationDetail', 'QA'].includes(route.name) }">
+      <router-view />
+    </main>
+  </div>
 
   <!-- 修改密码对话框 -->
   <el-dialog v-model="showPasswordDialog" title="修改密码" width="400px">
@@ -83,17 +63,17 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '../stores/user'
 import { authApi } from '../api/auth'
+import { conversationsApi } from '../api/conversations'
 
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 
-const isCollapse = ref(false)
 const showPasswordDialog = ref(false)
 
 const activeMenu = computed(() => {
@@ -132,55 +112,51 @@ async function changePassword() {
   } catch { /* 错误由拦截器处理 */ }
 }
 
+// 最近对话：路由变化时刷新（新建或提问后标题可能变化）
+const recent = ref([])
+async function loadRecent() {
+  try {
+    const res = await conversationsApi.list(1, 15)
+    recent.value = res.data.conversations
+  } catch { /* 错误由拦截器处理 */ }
+}
+watch(() => route.fullPath, loadRecent, { immediate: true })
+
 // 初始化用户信息
 userStore.fetchUser()
 </script>
 
 <style scoped>
-.app-container {
-  height: 100vh;
-}
+.app-container { height: 100vh; display: flex; }
 .sidebar {
-  background-color: #304156;
-  overflow: hidden;
+  width: 248px; flex: none; background: #fff; border-right: 1px solid #e5e7eb;
+  display: flex; flex-direction: column; padding: 16px 12px; box-sizing: border-box;
 }
-.logo {
-  height: 60px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  font-size: 18px;
-  font-weight: bold;
-  cursor: pointer;
-  border-bottom: 1px solid rgba(255,255,255,0.1);
+.logo { font-weight: 700; font-size: 16px; padding: 4px 8px 16px; cursor: pointer; }
+.logo span { color: #1e4fa8; }
+.new-btn { width: 100%; height: 38px; margin-bottom: 16px; }
+.nav a {
+  display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 6px;
+  color: #374151; text-decoration: none; margin-bottom: 2px; font-size: 14px;
 }
-.el-menu {
-  border-right: none;
+.nav a.on, .nav a:hover { background: #eaf1fb; color: #1e4fa8; }
+.sec { font-size: 12px; color: #9ca3af; margin: 18px 10px 6px; }
+.recent { flex: 1; overflow: auto; }
+.conv {
+  padding: 8px 10px; border-radius: 6px; font-size: 14px; color: #374151; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: #fff;
-  box-shadow: 0 1px 4px rgba(0,0,0,0.08);
-  padding: 0 20px;
+.conv:hover, .conv.on { background: #f3f4f6; color: #111827; }
+.user {
+  display: flex; align-items: center; gap: 10px; padding: 10px; width: 224px; box-sizing: border-box;
+  border-top: 1px solid #e5e7eb; cursor: pointer;
 }
-.topbar-right {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+.av {
+  width: 30px; height: 30px; border-radius: 50%; background: #1e4fa8; color: #fff;
+  display: grid; place-items: center; font-weight: 600;
 }
-.username {
-  color: #606266;
-  font-size: 14px;
-}
-.avatar {
-  cursor: pointer;
-  color: #409EFF;
-}
-.main-content {
-  background: #f0f2f5;
-  min-height: calc(100vh - 60px);
-}
+.uname { color: #111827; font-size: 14px; }
+.urole { font-size: 12px; color: #9ca3af; }
+.main-content { flex: 1; min-width: 0; overflow: auto; padding: 20px; background: #f5f6f8; }
+.main-content.flush { padding: 0; overflow: hidden; }
 </style>
