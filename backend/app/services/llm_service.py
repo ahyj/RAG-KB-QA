@@ -1,5 +1,5 @@
 """
-LLM 对话服务：调用 DeepSeek 大模型生成回答
+LLM 对话服务：调用 LLM 大模型生成回答
 
 使用 OpenAI 兼容接口，支持流式（SSE）和非流式两种模式。
 流式模式用于实时逐字展示回答，非流式模式用于内部调用。
@@ -16,8 +16,8 @@ from app.core.errors import ExternalServiceError, describe_exception
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-# DeepSeek 模型名称
-DEEPSEEK_MODEL = settings.DEEPSEEK_MODEL
+# LLM 模型名称（来自 backend/.env 的 LLM_MODEL）
+LLM_MODEL = settings.LLM_MODEL
 
 # 系统提示词（告诉 AI 它的角色和规则）
 SYSTEM_PROMPT = """你是一个企业知识库问答助手。请根据提供的参考资料回答用户问题。
@@ -75,7 +75,7 @@ async def rewrite_query(question: str) -> str:
 
     try:
         response = await client.chat.completions.create(
-            model=DEEPSEEK_MODEL,
+            model=LLM_MODEL,
             messages=[
                 {"role": "system", "content": REWRITE_SYSTEM_PROMPT},
                 {"role": "user", "content": question},
@@ -123,9 +123,9 @@ def get_client() -> AsyncOpenAI:
     missing = [
         name
         for name, value in (
-            ("DEEPSEEK_API_KEY", settings.DEEPSEEK_API_KEY),
-            ("DEEPSEEK_BASE_URL", settings.DEEPSEEK_BASE_URL),
-            ("DEEPSEEK_MODEL", settings.DEEPSEEK_MODEL),
+            ("LLM_API_KEY", settings.LLM_API_KEY),
+            ("LLM_BASE_URL", settings.LLM_BASE_URL),
+            ("LLM_MODEL", settings.LLM_MODEL),
         )
         if not value
     ]
@@ -136,8 +136,8 @@ def get_client() -> AsyncOpenAI:
 
     # 直连、不走系统代理（原因见 embedding_service.py 顶部注释）
     return AsyncOpenAI(
-        api_key=settings.DEEPSEEK_API_KEY,
-        base_url=settings.DEEPSEEK_BASE_URL,
+        api_key=settings.LLM_API_KEY,
+        base_url=settings.LLM_BASE_URL,
         http_client=httpx.AsyncClient(timeout=60.0, trust_env=False),
     )
 
@@ -165,15 +165,15 @@ async def generate_answer(
 
     try:
         response = await client.chat.completions.create(
-            model=DEEPSEEK_MODEL,
+            model=LLM_MODEL,
             messages=messages,
             temperature=temperature,
             max_tokens=max_tokens,
         )
     except Exception as e:
-        logger.error("调用 DeepSeek 生成回答失败：%s", describe_exception(e), exc_info=True)
+        logger.error("调用 LLM 生成回答失败：%s", describe_exception(e), exc_info=True)
         raise ExternalServiceError(
-            f"调用 DeepSeek 生成回答失败：{describe_exception(e)}"
+            f"调用 LLM 生成回答失败：{describe_exception(e)}"
         ) from e
 
     answer = response.choices[0].message.content or ""
@@ -207,16 +207,16 @@ async def generate_answer_stream(
 
     try:
         stream = await client.chat.completions.create(
-            model=DEEPSEEK_MODEL,
+            model=LLM_MODEL,
             messages=messages,
             temperature=temperature,
             max_tokens=max_tokens,
             stream=True,
         )
     except Exception as e:
-        logger.error("调用 DeepSeek 流式回答失败：%s", describe_exception(e), exc_info=True)
+        logger.error("调用 LLM 流式回答失败：%s", describe_exception(e), exc_info=True)
         raise ExternalServiceError(
-            f"调用 DeepSeek 流式回答失败：{describe_exception(e)}"
+            f"调用 LLM 流式回答失败：{describe_exception(e)}"
         ) from e
 
     try:
@@ -224,9 +224,9 @@ async def generate_answer_stream(
             if chunk.choices and chunk.choices[0].delta.content:
                 yield chunk.choices[0].delta.content
     except Exception as e:
-        logger.error("读取 DeepSeek 流式回答失败：%s", describe_exception(e), exc_info=True)
+        logger.error("读取 LLM 流式回答失败：%s", describe_exception(e), exc_info=True)
         raise ExternalServiceError(
-            f"读取 DeepSeek 流式回答失败：{describe_exception(e)}"
+            f"读取 LLM 流式回答失败：{describe_exception(e)}"
         ) from e
 
 

@@ -19,9 +19,9 @@ with pytest.MonkeyPatch.context() as _import_patch:
             config.Settings, _env_file=None,
             JWT_SECRET_KEY="offline-conversation-synthetic-key",
             DB_HOST="offline.invalid", DB_PASSWORD="synthetic",
-            REDIS_HOST="offline.invalid", DEEPSEEK_API_KEY="synthetic",
-            DEEPSEEK_BASE_URL="https://offline.invalid", DEEPSEEK_MODEL="synthetic",
-            DASHSCOPE_API_KEY="synthetic",
+            REDIS_HOST="offline.invalid", LLM_API_KEY="synthetic",
+            LLM_BASE_URL="https://offline.invalid", LLM_MODEL="synthetic",
+            EMBEDDING_API_KEY="synthetic", RERANK_API_KEY="synthetic",
         ),
     )
     config.get_settings.cache_clear()

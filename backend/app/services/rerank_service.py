@@ -16,10 +16,6 @@ from app.core.errors import ExternalServiceError, describe_exception
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-# 百炼 Rerank API 地址
-DASHSCOPE_RERANK_URL = (
-    "https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank"
-)
 
 MAX_RETRIES = 3
 
@@ -48,8 +44,8 @@ async def rerank(
     Raises:
         ExternalServiceError: API Key 未配置或接口调用失败
     """
-    if not settings.DASHSCOPE_API_KEY:
-        raise ExternalServiceError("百炼 API Key 未配置，请在 .env 中设置 DASHSCOPE_API_KEY")
+    if not settings.RERANK_API_KEY:
+        raise ExternalServiceError("Rerank API Key 未配置，请在 backend/.env 中设置 RERANK_API_KEY")
 
     if not documents:
         return []
@@ -58,12 +54,12 @@ async def rerank(
     doc_texts = [doc["content"] for doc in documents]
 
     headers = {
-        "Authorization": f"Bearer {settings.DASHSCOPE_API_KEY}",
+        "Authorization": f"Bearer {settings.RERANK_API_KEY}",
         "Content-Type": "application/json",
     }
 
     payload = {
-        "model": settings.DASHSCOPE_RERANK_MODEL,
+        "model": settings.RERANK_MODEL,
         "input": {
             "query": query,
             "documents": doc_texts,
@@ -80,7 +76,7 @@ async def rerank(
         try:
             async with httpx.AsyncClient(**HTTP_CLIENT_OPTIONS) as client:
                 response = await client.post(
-                    DASHSCOPE_RERANK_URL,
+                    settings.RERANK_BASE_URL,
                     json=payload,
                     headers=headers,
                 )
@@ -104,12 +100,12 @@ async def rerank(
             # 4xx（限流除外）是参数/权限问题，重试没有意义
             if 400 <= response.status_code < 500 and response.status_code != 429:
                 raise ExternalServiceError(
-                    f"百炼 rerank 接口返回 HTTP {response.status_code}"
-                    f"（模型 {settings.DASHSCOPE_RERANK_MODEL}）：{response.text[:500]}"
+                    f"Rerank 接口返回 HTTP {response.status_code}"
+                    f"（模型 {settings.RERANK_MODEL}）：{response.text[:500]}"
                 )
 
             last_error = ExternalServiceError(
-                f"百炼 rerank 接口返回 HTTP {response.status_code}"
+                f"Rerank 接口返回 HTTP {response.status_code}"
                 f"（第 {attempt}/{MAX_RETRIES} 次）：{response.text[:300]}"
             )
             logger.warning("%s", last_error)
@@ -119,13 +115,13 @@ async def rerank(
         except httpx.TimeoutException as e:
             last_error = e
             logger.warning(
-                "调用百炼 rerank 接口超时（第 %d/%d 次）：%s",
+                "调用Rerank 接口超时（第 %d/%d 次）：%s",
                 attempt, MAX_RETRIES, describe_exception(e),
             )
         except Exception as e:
             last_error = e
             logger.error(
-                "调用百炼 rerank 接口异常（第 %d/%d 次）：%s",
+                "调用Rerank 接口异常（第 %d/%d 次）：%s",
                 attempt, MAX_RETRIES, describe_exception(e), exc_info=True,
             )
 
@@ -133,6 +129,6 @@ async def rerank(
             await asyncio.sleep(attempt * 2)
 
     raise ExternalServiceError(
-        f"调用百炼 rerank 接口失败（模型 {settings.DASHSCOPE_RERANK_MODEL}，"
+        f"调用Rerank 接口失败（模型 {settings.RERANK_MODEL}，"
         f"已重试 {MAX_RETRIES} 次）：{describe_exception(last_error)}"
     ) from last_error

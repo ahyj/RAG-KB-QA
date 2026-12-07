@@ -337,7 +337,7 @@ SELECT id, filename, status FROM documents ORDER BY id;
   3. 非关键链路（缓存、重排序）失败要降级并记 warning，关键链路（embedding、LLM）失败要抛出可读异常
 
 ### 坑21：系统环境变量覆盖 .env，改了 .env 还报 401（v0.7.2新增）
-- **问题**：Windows 系统里残留了 `DEEPSEEK_API_KEY`（旧 Key，以前可能 `setx` 过）。pydantic-settings 默认优先级是"环境变量 > .env"，所以后端实际用的是**旧 Key**，去请求新的百炼地址，百炼返回 `401 Invalid API-key provided`，看起来像"改了配置没生效"
+- **问题**：Windows 系统里残留了 `DEEPSEEK_API_KEY`（当时的变量名，现为 `LLM_API_KEY`；旧 Key，以前可能 `setx` 过）。pydantic-settings 默认优先级是"环境变量 > .env"，所以后端实际用的是**旧 Key**，去请求新的百炼地址，百炼返回 `401 Invalid API-key provided`，看起来像"改了配置没生效"
 - **排查方法**：
   1. 分别查系统级和用户级：`[Environment]::GetEnvironmentVariable('DEEPSEEK_API_KEY','Machine')` / `'User'`
   2. 看后端启动日志：现在启动时会打印 `LLM 配置: base_url=... | model=... | key=xxxxxx***`
@@ -385,7 +385,8 @@ CLAUDE.md 中提到的 code-reviewer、tester、version-manager、doc-writer 并
 
 | Key | 用途 | 状态 |
 |-----|------|------|
-| `DASHSCOPE_API_KEY` | 百炼 Embedding + Rerank | ✅ 均可用 |
-| `DEEPSEEK_API_KEY` | DeepSeek LLM 对话 | ✅ 可用 |
+| `LLM_API_KEY` | LLM 对话（OpenAI 兼容接口） | 待用新变量名复验 |
+| `EMBEDDING_API_KEY` | 文本向量化 | 待用新变量名复验 |
+| `RERANK_API_KEY` | 检索重排序 | 待用新变量名复验 |
 
-两个 Key 都在 `backend/.env` 里，**不要泄露到公开仓库**。
+配置变量按调用角色命名（`LLM_*` / `EMBEDDING_*` / `RERANK_*`，各含 `API_KEY`、`MODEL`、`BASE_URL`），完整示例见 `backend/.env.example`。旧的 `DEEPSEEK_*`、`DASHSCOPE_*` 已不再读取，本机 `backend/.env` 需按新名称改写。Key 只放在 `backend/.env` 里，**不要泄露到公开仓库**。

@@ -29,19 +29,25 @@ async def lifespan(app: FastAPI):
     """
     logger.info("🚀 RAG-KB-QA 服务启动中...")
 
-    # 打印当前模型配置（Key 只显示前缀），方便确认 .env 是否真的生效
+    # 打印当前模型配置（不输出 Key 内容，只显示是否已配置），方便确认 .env 是否真的生效
     from app.core.config import get_settings
     _settings = get_settings()
     logger.info(
-        "LLM 配置: base_url=%s | model=%s | key=%s***",
-        _settings.DEEPSEEK_BASE_URL,
-        _settings.DEEPSEEK_MODEL,
-        _settings.DEEPSEEK_API_KEY[:6] if _settings.DEEPSEEK_API_KEY else "未配置",
+        "LLM 配置: base_url=%s | model=%s | key=%s",
+        _settings.LLM_BASE_URL,
+        _settings.LLM_MODEL,
+        "已配置" if _settings.LLM_API_KEY else "未配置",
     )
     logger.info(
-        "Embedding 配置: model=%s | 维度=%d",
-        _settings.DASHSCOPE_EMBEDDING_MODEL,
+        "Embedding 配置: model=%s | 维度=%d | key=%s",
+        _settings.EMBEDDING_MODEL,
         _settings.VECTOR_DIMENSION,
+        "已配置" if _settings.EMBEDDING_API_KEY else "未配置",
+    )
+    logger.info(
+        "Rerank 配置: model=%s | key=%s",
+        _settings.RERANK_MODEL,
+        "已配置" if _settings.RERANK_API_KEY else "未配置",
     )
 
     # 导入所有模型（必须在 init_db 之前，确保表被识别）
