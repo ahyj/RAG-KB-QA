@@ -1,0 +1,70 @@
+[
+  {
+    "id": "h01",
+    "type": "no_answer",
+    "turns": [
+      {
+        "question": "入职满20年的员工每年有多少天带薪年假？",
+        "reference": "文档中无相关信息",
+        "reference_contexts": []
+      }
+    ]
+  },
+  {
+    "id": "h02",
+    "type": "no_answer",
+    "turns": [
+      {
+        "question": "2027年度培训计划的总预算是多少？",
+        "reference": "文档中无相关信息",
+        "reference_contexts": []
+      }
+    ]
+  },
+  {
+    "id": "h03",
+    "type": "follow_up",
+    "turns": [
+      {
+        "question": "客服机器人意图识别的目标准确率是多少？",
+        "reference": "目标是将意图识别准确率提升至90%以上。",
+        "reference_contexts": [
+          "王建国负责扩充客服机器人训练语料，目标将意图识别准确率提升至90%以上"
+        ]
+      },
+      {
+        "question": "那它现在实际是多少？",
+        "reference": "目前实际只有78%，低于85%的季度目标。",
+        "reference_contexts": [
+          "客服机器人意图识别准确率仅78%，低于85%的季度目标"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "h04",
+    "type": "single_hop",
+    "turns": [
+      {
+        "question": "咱公司干满三年能休几天年假啊？",
+        "reference": "入职满3年的员工享有10天带薪年假。",
+        "reference_contexts": [
+          "入职满3年的员工，享有10天带薪年假"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "h05",
+    "type": "single_hop",
+    "turns": [
+      {
+        "question": "一线城市出差，酒店一晚最多能报多少钱？",
+        "reference": "一线城市（北上广深）的住宿标准为每晚不超过500元。",
+        "reference_contexts": [
+          "一线城市（北上广深） | 不超过500元 | 经济型连锁酒店"
+        ]
+      }
+    ]
+  }
+]

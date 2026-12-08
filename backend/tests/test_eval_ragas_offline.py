@@ -17,14 +17,17 @@ if str(BACKEND_DIR) not in sys.path:
 from eval.run_ragas import (  # noqa: E402
     RAGAS_METRIC_ALIASES,
     REPO_ROOT,
+    ScoringError,
     TestsetFormatError,
     average_scores,
     has_no_answer_statement,
     judge_group,
     judge_turn,
     meets_target,
+    missing_required_scores,
     normalize_scores,
     sanitize_message,
+    score_with_retry,
     target_text,
     validate_testset,
 )
@@ -464,3 +467,77 @@ def test_sanitize_message_hides_urls_keys_and_paths():
     assert "https://internal-gateway" not in cleaned
     assert str(REPO_ROOT) not in cleaned
     assert "BadRequestError" in cleaned  # 错误类型要保留，便于判断
+
+
+# ------------------------------------------------------ 打分失败重试（g06/h03）
+
+
+def test_missing_required_scores():
+    assert missing_required_scores({"faithfulness": 0.9, "context_recall": 0.9}) == []
+    assert missing_required_scores({"faithfulness": 0.9}) == ["context_recall"]
+    assert missing_required_scores(
+        {"faithfulness": float("nan"), "context_recall": 0.9}
+    ) == ["faithfulness"]
+
+
+def test_score_with_retry_succeeds_first_time():
+    calls = []
+
+    def scorer(attempt):
+        calls.append(attempt)
+        return {"faithfulness": 0.9, "context_recall": 0.9}
+
+    assert score_with_retry(scorer)["faithfulness"] == 0.9
+    assert calls == [1]
+
+
+def test_score_with_retry_retries_after_missing_score():
+    """裁判模型偶发解析失败会返回空分数，重试应能拿到真实分数"""
+    calls = []
+
+    def scorer(attempt):
+        calls.append(attempt)
+        if attempt == 1:
+            return {"faithfulness": None, "context_recall": 0.9}
+        return {"faithfulness": 0.88, "context_recall": 0.9}
+
+    scores = score_with_retry(scorer)
+
+    assert calls == [1, 2]
+    assert scores["faithfulness"] == 0.88
+
+
+def test_score_with_retry_retries_after_exception():
+    calls = []
+
+    def scorer(attempt):
+        calls.append(attempt)
+        if attempt == 1:
+            raise ValueError("裁判解析失败")
+        return {"faithfulness": 0.8, "context_recall": 0.8}
+
+    scores = score_with_retry(scorer)
+
+    assert calls == [1, 2]
+    assert scores["context_recall"] == 0.8
+
+
+def test_score_with_retry_raises_after_all_attempts():
+    def scorer(attempt):
+        return {"faithfulness": None, "context_recall": None}
+
+    with pytest.raises(ScoringError) as exc:
+        score_with_retry(scorer)
+
+    assert "已尝试 2 次" in str(exc.value)
+    assert "faithfulness" in str(exc.value)
+
+
+def test_score_with_retry_raises_when_always_failing():
+    def scorer(attempt):
+        raise RuntimeError("接口异常")
+
+    with pytest.raises(ScoringError) as exc:
+        score_with_retry(scorer)
+
+    assert "RuntimeError" in str(exc.value)

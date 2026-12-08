@@ -91,6 +91,12 @@ ALLOWED_TYPES = ("single_hop", "multi_hop", "follow_up", "no_answer")
 SCORING_MAX_WORKERS = 4
 SCORING_TIMEOUT = 180
 
+# 打分失败（判定必需的分数缺失）时再试一次。
+# 实测裁判模型偶发解析失败会把分数变成空值（基础套 g06、加强题 h03 都出现过），
+# 重试一次基本都能拿到真实分数，避免整组被随机记成"出错"。
+SCORING_ATTEMPTS = 2
+SCORING_RETRY_MAX_WORKERS = 1
+
 # follow_up 题组的问数范围
 FOLLOW_UP_TURN_RANGE = (2, 3)
 
@@ -141,6 +147,13 @@ class TestsetFormatError(ValueError):
     """评测集格式不合法（错误信息会指出是哪一条、哪一问）"""
 
     # 名字以 Test 开头但不是测试类，告诉 pytest 不要尝试收集它
+    __test__ = False
+
+
+class ScoringError(RuntimeError):
+    """重试后仍然没拿到判定必需的分数"""
+
+    # 名字以 Test 开头但不是测试类
     __test__ = False
 
 
@@ -199,6 +212,55 @@ def _is_missing_number(value: Any) -> bool:
     if isinstance(value, float) and math.isnan(value):
         return True
     return False
+
+
+def missing_required_scores(scores: dict) -> list[str]:
+    """
+    找出判定"通过"所必需、但缺失的指标名。
+
+    Args:
+        scores: {指标名: 分数}
+
+    Returns:
+        缺失的指标名列表（空列表表示分数齐全）
+    """
+    return [
+        name for name in REQUIRED_SCORES if _is_missing_number((scores or {}).get(name))
+    ]
+
+
+def score_with_retry(scorer, attempts: int = SCORING_ATTEMPTS) -> dict:
+    """
+    调用打分函数；如果判定必需的分数缺失，就再试一次。
+
+    裁判模型偶发解析失败时，RAGAS 会把分数变成空值而不报错。实测重试一次
+    基本都能拿到真实分数，所以这里用"分数是否齐全"作为重试依据，
+    只有在重试后仍不齐全时才整体报错。
+
+    Args:
+        scorer: 打分函数，接收尝试次数（从 1 开始），返回 {指标名: 分数}
+        attempts: 最多尝试几次
+
+    Returns:
+        分数齐全的结果
+
+    Raises:
+        ScoringError: 尝试完所有次数仍有必需分数缺失，或每次都抛异常
+    """
+    last_reason = "未执行"
+    for attempt in range(1, attempts + 1):
+        try:
+            scores = scorer(attempt)
+        except Exception as exc:
+            last_reason = f"{type(exc).__name__}: {exc}"
+            continue
+
+        missing = missing_required_scores(scores)
+        if not missing:
+            return scores
+        last_reason = f"缺少分数：{'、'.join(missing)}"
+
+    raise ScoringError(f"已尝试 {attempts} 次仍失败（{last_reason}）")
 
 
 def validate_testset(data: Any) -> list[dict]:
@@ -563,24 +625,34 @@ def score_one(
         reference_contexts=reference_contexts,
     )
 
-    result = evaluate(
-        EvaluationDataset(samples=[sample]),
-        metrics=metrics,
-        llm=llm,
-        embeddings=embeddings,
-        raise_exceptions=False,
-        show_progress=False,
-        # 限制并发和超时，避免打满本地向量服务（默认是 16 并发 / 180 秒）
-        run_config=RunConfig(timeout=SCORING_TIMEOUT, max_workers=SCORING_MAX_WORKERS),
-    )
-    frame = result.to_pandas()
+    def _score_once(attempt: int) -> dict:
+        """执行一次打分；第二次尝试让异常直接抛出，便于拿到真实原因"""
+        result = evaluate(
+            EvaluationDataset(samples=[sample]),
+            metrics=metrics,
+            llm=llm,
+            embeddings=embeddings,
+            raise_exceptions=attempt > 1,
+            show_progress=False,
+            run_config=RunConfig(
+                timeout=SCORING_TIMEOUT,
+                # 重试时把并发降到 1，减少本地服务/裁判模型抖动的影响
+                max_workers=(
+                    SCORING_MAX_WORKERS if attempt == 1 else SCORING_RETRY_MAX_WORKERS
+                ),
+            ),
+        )
+        frame = result.to_pandas()
+        # RAGAS 各指标的 name 不都等于报告里的名字，统一走别名映射
+        raw_scores = {
+            metric.name: (
+                frame[metric.name].iloc[0] if metric.name in frame.columns else None
+            )
+            for metric in metrics
+        }
+        return normalize_scores(raw_scores)
 
-    # RAGAS 各指标的 name 不都等于报告里的名字，统一走别名映射
-    raw_scores = {
-        metric.name: (frame[metric.name].iloc[0] if metric.name in frame.columns else None)
-        for metric in metrics
-    }
-    return normalize_scores(raw_scores)
+    return score_with_retry(_score_once)
 
 
 # ---------------------------------------------------------------------------
