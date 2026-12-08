@@ -52,7 +52,7 @@ def captured(monkeypatch):
         if "emb" in url:
             body = {"data": [{"index": 0, "embedding": [0.1, 0.2, 0.3]}]}
         else:
-            body = {"output": {"results": [{"index": 0, "relevance_score": 0.9}]}}
+            body = {"results": [{"index": 0, "relevance_score": 0.9}]}
         return httpx.Response(200, json=body)
 
     monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
@@ -73,6 +73,7 @@ async def test_rerank_request_uses_role_config(role_settings, captured):
     call = captured[0]
     assert call.url == ROLE_ENV["RERANK_BASE_URL"]
     assert call.headers["Authorization"] == f"Bearer {ROLE_ENV['RERANK_API_KEY']}"
+    assert call.json["query"] == "q" and call.json["documents"] == ["doc"] and call.json["top_n"] == 1
     assert call.json["model"] == "rr-x"
 
 

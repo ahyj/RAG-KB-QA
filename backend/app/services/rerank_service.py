@@ -1,5 +1,5 @@
 """
-重排序服务：调用百炼 qwen3.7-text-rerank 模型对检索结果精排
+重排序服务：调用 /v1/rerank 兼容接口（如硅基流动 bge-reranker-v2-m3）对检索结果精排
 
 检索阶段追求"快"（从几千条中快速找到候选），
 重排序阶段追求"准"（对候选结果精细评分，挑出最相关的）
@@ -58,16 +58,13 @@ async def rerank(
         "Content-Type": "application/json",
     }
 
+    # 通用 /v1/rerank 格式（硅基流动、Jina、Cohere 兼容）
     payload = {
         "model": settings.RERANK_MODEL,
-        "input": {
-            "query": query,
-            "documents": doc_texts,
-        },
-        "parameters": {
-            "top_n": min(top_k, len(doc_texts)),
-            "return_documents": return_documents,
-        },
+        "query": query,
+        "documents": doc_texts,
+        "top_n": min(top_k, len(doc_texts)),
+        "return_documents": return_documents,
     }
 
     last_error: Exception | None = None
@@ -83,7 +80,7 @@ async def rerank(
 
             if response.status_code == 200:
                 data = response.json()
-                results = data.get("output", {}).get("results", [])
+                results = data.get("results", [])
 
                 # 将结果映射回原始文档
                 reranked = []
