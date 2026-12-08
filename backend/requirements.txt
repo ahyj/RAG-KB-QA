@@ -25,6 +25,17 @@ langchain-community==0.3.13
 langchain-openai==0.2.14
 openai>=1.58.1
 
+# 评测：回答质量评测（RAGAS），只给 backend/eval/ 下的脚本用
+# 为什么固定 0.3.1 而不是最新的 0.4.4：0.4.4 会强制把 langchain 升到 1.x、
+# openai 升到 3.x、pydantic-settings 升到 2.15，其中 openai 和 pydantic-settings
+# 是问答系统正在用的包，升级风险大；0.3.1 只新增依赖，现有版本一个都不动，
+# 而本项目需要的功能（自动出题、四项指标、中文提示词适配）它完全具备。
+# 该结论经 `pip install --dry-run` 实测，并经用户确认。
+ragas==0.3.1
+# ragas 0.3.1 出题时会用到 rapidfuzz 做文本相似度，但它没有把 rapidfuzz 列为必装依赖，
+# 缺了会在生成候选题时报 ModuleNotFoundError，所以这里显式固定。
+rapidfuzz==3.14.5
+
 # 文档处理
 python-docx==1.1.2
 PyPDF2==3.0.1
