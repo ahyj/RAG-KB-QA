@@ -44,9 +44,6 @@ backend/uploads/
 logs/
 *.log
 
-# Docs (generated sample documents)
-docs/
-
 # Local scripts
 start.sh
 stop.sh

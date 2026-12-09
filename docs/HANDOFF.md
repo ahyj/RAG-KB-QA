@@ -14,7 +14,7 @@
 
 ## 二、用户是谁 & 怎么沟通
 
-- **用户是产品经理，完全不懂技术** — 不要用技术术语
+- 用户目标、贡献边界和沟通方式以根目录 `CLAUDE.md` 为准（汇报用通俗语言）
 - **任何技术决策必须由你来提供多个方案**，用通俗语言解释利弊，**由用户做最终决定**，不能代劳
 - **任何文件创建/修改/删除前，必须先向用户说明并获得明确同意**
 - 用户描述需求时用语不专业，要以产品经理思维理解意图
@@ -33,6 +33,9 @@
 | 阶段6 | 性能优化（缓存+查询重写+索引） | ✅ 完成 | v0.6.0 |
 | 阶段7 | 前端开发（Vue3+页面+联调） | ✅ 完成 | v0.7.0 |
 | 阶段8 | 知识库管理优化（去重+源文档查看+安全修复） | ✅ 完成 | v0.7.1 |
+| — | 更换向量/重排序模型、异常处理统一 | ✅ 完成 | v0.7.2 |
+| — | 模型配置按角色命名（LLM/EMBEDDING/RERANK）、前端新版界面 | ✅ 完成 | （master 合并，未打 tag） |
+| 阶段9 | RAGAS 回答质量评测（出题/作答/打分/报告） | ✅ 完成 | v0.8.0–v0.8.3 |
 
 **近期修复（v0.7.1）**：
 - 知识库文档列表：按 ID 升序排列，同名文件去重（每文件只保留最新版本）
@@ -43,7 +46,7 @@
 - 安全修复：上传文件名路径遍历防护、HTML 文档查看 iframe sandbox 限制
 - 上传查重覆盖所有状态（不再排除处理失败的文档）
 
-**当前状态**：项目主体已全部完成。后端 API + 前端页面均可正常运行，49 个测试全部通过。
+**当前状态**：项目主体已全部完成，共 174 个测试。RAGAS 评测基础套连续两次 9/10（人工核对 10/10），详见 `backend/eval/README.md`；需求见 `docs/prd/ragas-evaluation-set.md`。
 
 ---
 
@@ -54,10 +57,11 @@
 | 后端 | Python FastAPI | 异步，app入口在 `backend/app/main.py` |
 | 数据库 | PostgreSQL + pgvector | 业务数据和向量存在同一数据库 |
 | 缓存 | Redis | **阶段6已启用**，语义缓存+会话缓存 |
-| LLM | DeepSeek `deepseek-chat` | API Key 在 `.env` 里 |
-| Embedding | 百炼 `qwen3.7-text-embedding-flash` | **1024维**（模型上限 1024，数据库列同为 1024），API Key 在 `.env` |
-| Rerank | 百炼 `qwen3.7-text-rerank` | **已调通可用** |
-| 前端 | Vue 3 + Element Plus | **阶段7已完成**，5个页面全部实现 |
+| LLM | 当前 `GLM-5.3-Flash`（智谱，OpenAI 兼容） | `LLM_*`，在 `backend/.env` |
+| Embedding | 当前本地 `text-embedding-bge-m3`（`127.0.0.1:1234`） | `EMBEDDING_*`；**1024 维**，与数据库列一致 |
+| Rerank | 当前 `BAAI/bge-reranker-v2-m3`（硅基流动 `/v1/rerank`） | `RERANK_*` |
+| 评测 | `ragas==0.3.1` + `rapidfuzz` | 裁判复用 `LLM_*` / `EMBEDDING_*` |
+| 前端 | Vue 3 + Element Plus | 4 个页面（登录/注册/知识库/会话），问答在会话详情页 |
 | 部署 | Docker Compose | `docker/docker-compose.yml` |
 | 版本管理 | Git + Gitee | 仓库 `ahyj159654/RAG-KB-QA` |
 
@@ -68,15 +72,15 @@
 ```
 RAG问答/
 ├── CLAUDE.md              ← 项目规范文档（必读！）
-├── HANDOFF.md             ← 本文件
 ├── README.md              ← 项目说明（给非技术人员看）
-├── start.sh               ← 一键启动脚本（Docker→后端→前端）
-├── stop.sh                ← 一键停止脚本（关闭所有服务）
-├── .gitignore             ← 含 docs/ 排除规则
+├── start.sh / stop.sh     ← 本机一键启停脚本（已被 .gitignore 忽略，不在仓库里）
 ├── backend/
-│   ├── .env               ← API Key + 数据库密码（敏感！）
+│   ├── .env               ← API Key + 数据库密码（敏感！不提交）
+│   ├── .env.example       ← 配置示例
 │   ├── requirements.txt   ← Python 依赖
 │   ├── cleanup_duplicates.py ← 数据库去重清理脚本（v0.7.1新增）
+│   ├── eval_retrieval.py  ← 纯检索评测脚本
+│   ├── eval/              ← RAGAS 回答质量评测（说明见 eval/README.md）
 │   ├── app/
 │   │   ├── main.py        ← FastAPI 入口，注册路由，lifespan
 │   │   ├── api/           ← API 路由层
@@ -101,17 +105,12 @@ RAG问答/
 │   │       ├── embedding_service.py  ← 百炼 Embedding API
 │   │       ├── knowledge_service.py  ← 分段+文档处理Pipeline+去重
 │   │       ├── search_service.py     ← 混合检索(向量+BM25+RRF)
-│   │       ├── rerank_service.py     ← 重排序(当前403，已降级)
+│   │       ├── rerank_service.py     ← 重排序（失败时降级为直接用检索结果）
 │   │       ├── llm_service.py        ← DeepSeek + 查询重写
 │   │       ├── rag_pipeline.py       ← RAG 编排器（含缓存+重写）
 │   │       ├── cache_service.py      ← Redis 语义缓存（阶段6新增）
 │   │       └── conversation_service.py← 会话+消息管理
-│   ├── tests/
-│   │   ├── conftest.py         ← pytest 配置（共享client等）
-│   │   ├── test_auth.py        ← 11个测试
-│   │   ├── test_knowledge.py   ← 18个测试
-│   │   ├── test_qa.py          ← 8个测试
-│   │   └── test_conversations.py← 12个测试
+│   ├── tests/                  ← 共 174 个测试（含 *_offline.py 离线测试，不需联网）
 │   └── uploads/                ← 上传的文档存放处
 ├── frontend/                   ← **Vue 3 前端（阶段7完成）**
 │   ├── package.json
@@ -133,11 +132,12 @@ RAG问答/
 │           ├── Login.vue       ← 登录页
 │           ├── Register.vue    ← 注册页
 │           ├── Knowledge.vue   ← 知识库管理（含查看源文档弹窗）
-│           ├── QA.vue          ← 智能问答（SSE流式+Markdown+引用+缓存标识）
 │           ├── Conversations.vue← 会话列表（新建/重命名/删除/分页）
-│           └── ConversationDetail.vue← 会话详情（多轮对话+流式气泡）
+│           └── ConversationDetail.vue← 会话详情/智能问答（首页 /qa 也指向它）
 ├── docs/
-│   └── sample-documents/       ← 示例知识库文档（6种格式8份文件）
+│   ├── HANDOFF.md              ← 本文件
+│   ├── prd/                    ← 功能需求文档
+│   └── sample-documents/       ← 公开示例文档（随仓库提交，评测用；xlsx 系统不支持）
 │       ├── 员工手册.txt             ← TXT：入职/考勤/假期/薪酬
 │       ├── 信息安全管理制度.txt     ← TXT：密码/数据/网络/安全事件
 │       ├── 费用报销管理办法.txt     ← TXT：差旅/报销/审批
@@ -271,7 +271,7 @@ SELECT id, filename, status FROM documents ORDER BY id;
 - **问题**：Python list 直接传给 SQL 的 `:query_vector` 参数会报错 `expected str, got list`
 - **解决**：向量必须转成字符串格式：`"[" + ",".join(str(v) for v in query_vector) + "]"`
 
-### 坑7：重排序 API 返回 403
+### 坑7：重排序 API 返回 403（历史问题，已换模型解决，降级逻辑保留）
 - **问题**：百炼 `gte-rerank-v2` 返回 `AccessDenied`，可能该账号没有重排序权限
 - **解决**：RAG Pipeline 里加重排序失败降级——检索结果直接用于生成
 
@@ -361,12 +361,11 @@ CLAUDE.md 中提到的 code-reviewer、tester、version-manager、doc-writer 并
 项目主体功能已全部完成，以下是可选的改进方向：
 
 1. **前端体验优化**：添加 Element Plus 中文语言包（✅ v0.7.1已完成）、美化空状态和加载骨架
-2. **Rerank 降级清理**：已更换为 `qwen3.7-text-rerank` 并调通，可考虑移除代码里的降级容错逻辑
+2. **追问检索不带历史**：评测发现"它指什么"类追问检索召回低（见 `backend/eval/README.md` 第六节），是否修复由用户决定
 3. **Redis 优化**：将 `KEYS *` 改为 `SCAN` 迭代，避免大数据量性能问题
 4. **移动端适配**：前端加响应式布局，支持手机浏览器访问
 5. **监控与日志**：加 API 调用统计、缓存命中率监控
-6. **文档增强**：补充 API 文档和用户使用手册
-7. **测试完善**：conftest.py 加测试数据自动清理逻辑，避免残留数据影响测试
+6. **测试完善**：conftest.py 加测试数据自动清理逻辑，避免残留数据影响测试
 
 ---
 
@@ -375,9 +374,8 @@ CLAUDE.md 中提到的 code-reviewer、tester、version-manager、doc-writer 并
 - **平台**：Gitee
 - **仓库**：`ahyj159654/RAG-KB-QA`
 - **远程地址**：`https://gitee.com/ahyj159654/RAG-KB-QA.git`
-- **当前分支**：`master`
-- **最新 tag**：`v0.7.1`
-- **最新 commit**：`5ae55e9`
+- **最新 tag**：`v0.8.3`（RAGAS 评测，在 `feature/ragas-evaluation-set` 分支，尚未合并到 master）
+- 实时状态请用 `git log --oneline -5` / `git tag` 查看，本文不再记录 commit 号
 
 ---
 
@@ -385,8 +383,8 @@ CLAUDE.md 中提到的 code-reviewer、tester、version-manager、doc-writer 并
 
 | Key | 用途 | 状态 |
 |-----|------|------|
-| `LLM_API_KEY` | LLM 对话（OpenAI 兼容接口） | 待用新变量名复验 |
-| `EMBEDDING_API_KEY` | 文本向量化 | 待用新变量名复验 |
-| `RERANK_API_KEY` | 检索重排序 | 待用新变量名复验 |
+| `LLM_API_KEY` | LLM 对话（OpenAI 兼容接口） | 已用新变量名跑通评测 |
+| `EMBEDDING_API_KEY` | 文本向量化 | 已用新变量名跑通评测 |
+| `RERANK_API_KEY` | 检索重排序 | 已用新变量名跑通评测 |
 
 配置变量按调用角色命名（`LLM_*` / `EMBEDDING_*` / `RERANK_*`，各含 `API_KEY`、`MODEL`、`BASE_URL`），完整示例见 `backend/.env.example`。旧的 `DEEPSEEK_*`、`DASHSCOPE_*` 已不再读取，本机 `backend/.env` 需按新名称改写。Key 只放在 `backend/.env` 里，**不要泄露到公开仓库**。

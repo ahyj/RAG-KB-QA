@@ -46,4 +46,4 @@ RERANK_BASE_URL=
 
 ## 状态
 
-代码与离线测试已完成（`backend/tests/test_model_role_config_offline.py`）；待用户改写本机 `backend/.env` 后用真实服务复验。
+已完成：离线测试见 `backend/tests/test_model_role_config_offline.py`；本机 `.env` 已改用新变量名，并通过 RAGAS 评测实际跑通。

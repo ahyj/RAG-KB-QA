@@ -38,6 +38,7 @@ docker compose -f docker/docker-compose.yml up -d
 
 ```
 cd backend
+cp .env.example .env   # 按注释填写模型密钥、JWT_SECRET_KEY、ADMIN_PASSWORD
 python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
@@ -58,7 +59,7 @@ npm run dev
 3. 在"智能问答"页面输入问题
 4. 查看 AI 回答和引用来源
 
-默认管理员账号：`admin` / `123456`
+管理员账号：`admin`，密码为 `.env` 中 `ADMIN_PASSWORD` 设置的值（不再提供固定默认密码）。
 
 ---
 
@@ -70,8 +71,8 @@ npm run dev
 | 前端 | Vue 3 + Element Plus |
 | 数据库 | PostgreSQL（带向量扩展） |
 | 缓存 | Redis |
-| AI 对话 | DeepSeek |
-| 文本理解 | 阿里百炼 Embedding |
+| AI 对话 / 文本向量 / 重排序 | 任意 OpenAI 兼容接口，在 `backend/.env` 中配置（示例见 `backend/.env.example`） |
+| 回答质量评测 | RAGAS（见 `backend/eval/README.md`） |
 
 ---
 
@@ -85,17 +86,22 @@ RAG问答/
 │   │   ├── services/ # 业务逻辑（RAG引擎、文档处理等）
 │   │   ├── models/   # 数据表定义
 │   │   └── core/     # 配置和基础设置
-│   └── tests/        # 测试（49个）
+│   ├── eval/         # RAGAS 回答质量评测
+│   └── tests/        # 测试（174 个）
 ├── frontend/         # 前端代码
 │   └── src/
 │       ├── views/    # 页面
 │       ├── components/ # 组件
 │       └── api/      # 接口调用
-└── docker/           # Docker 配置
+├── docker/           # Docker 配置
+└── docs/
+    ├── HANDOFF.md        # 交接文档（开发命令、踩坑记录）
+    ├── prd/              # 功能需求文档
+    └── sample-documents/ # 公开示例文档
 ```
 
 ---
 
 ## 当前版本
 
-**v0.7.2** — 完整的前后端功能已全部实现，49 个测试全部通过。
+**v0.8.3** — 前后端功能完整；新增 RAGAS 回答质量评测，样例文档基础套 10 组自动判定 9/10（人工核对 10/10）。

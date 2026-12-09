@@ -10,7 +10,7 @@
     python -m eval.generate_testset                 # 默认生成 30 题
     python -m eval.generate_testset --size 10       # 生成 10 题
     python -m eval.generate_testset --force         # 覆盖已有的 candidates.json
-    python -m eval.generate_testset --docs-dir "E:/.../docs/sample-documents"
+    python -m eval.generate_testset --docs-dir <其他文档目录>
 
 前置条件
 --------

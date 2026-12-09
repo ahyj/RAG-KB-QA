@@ -1,7 +1,7 @@
 # RAGAS 评测模块：使用说明与待优化问题
 
 > 面向：接手修复的开发者、后续复测的人
-> 对应需求：`PRD/ragas-evaluation-set.md`
+> 对应需求：`docs/prd/ragas-evaluation-set.md`
 > 最近一次评测：2026-12-08 23:26（基础套 9/10，达标）｜23:33（加强套 4/5，仅 h03 第 2 问未过）
 
 ---
@@ -64,8 +64,7 @@ python -m eval.generate_testset --docs-dir "E:/.../docs/sample-documents"
 说明：
 
 - 已存在的 `candidates.json` **默认不覆盖**，避免误删人工整理过的结果；
-- 文档目录默认是仓库根目录的 `docs/sample-documents`。**注意**：`.gitignore`
-  把 `docs/` 排除了，本工作副本里没有这个目录，需要用 `--docs-dir` 指向真实位置；
+- 文档目录默认是仓库根目录的 `docs/sample-documents`（已随仓库提交），一般不用加 `--docs-dir`；
 - `xlsx` 和 `generate_docs.py` 会被自动跳过并打印原因（系统本来也不支持这两种）；
 - 出题会调用模型，产生费用；文档解析复用系统自己的 `document_parser.py`，
   保证"出题看到的文字"和"入库时看到的文字"一致。
