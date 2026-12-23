@@ -35,6 +35,12 @@ ragas==0.3.1
 # ragas 0.3.1 出题时会用到 rapidfuzz 做文本相似度，但它没有把 rapidfuzz 列为必装依赖，
 # 缺了会在生成候选题时报 ModuleNotFoundError，所以这里显式固定。
 rapidfuzz==3.14.5
+# ragas 0.3.1 的传递依赖需锁定：新版 datasets/pyarrow 要求 numpy>=2，
+# 与本项目 numpy==1.26.4 冲突（Linux 全新安装时 ragas 导入即失败，CI 实测）；
+# Pillow 是 ragas 导入链需要的包，旧版 datasets 不再自动带入。
+datasets==3.0.1
+pyarrow==17.0.0
+Pillow>=10.4,<13
 
 # 文档处理
 python-docx==1.1.2
