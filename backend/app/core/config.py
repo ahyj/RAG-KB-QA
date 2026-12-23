@@ -71,7 +71,8 @@ class Settings(BaseSettings):
     # 宿主机 5432 被本机 PostgreSQL 18 服务占用，Docker 数据库映射到 5433
     DB_PORT: int = 5433
     DB_USER: str = "ragbkb"
-    DB_PASSWORD: str = "ragbkb123"
+    # DB_PASSWORD 没有可用默认值：必须在 backend/.env 里显式配置
+    DB_PASSWORD: str = ""
     DB_NAME: str = "rag_kb_qa"
 
     # Redis 配置

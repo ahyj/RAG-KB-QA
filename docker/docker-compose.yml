@@ -5,7 +5,7 @@ services:
     container_name: ragkb-postgres
     environment:
       POSTGRES_USER: ragbkb
-      POSTGRES_PASSWORD: ragbkb123
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 docker/.env 设置 POSTGRES_PASSWORD}
       POSTGRES_DB: rag_kb_qa
     ports:
       # 宿主机 5433 → 容器 5432（宿主机 5432 被 Windows 服务 postgresql-x64-18 占用）
