@@ -31,7 +31,7 @@
 graph LR
     U[用户浏览器] --> F[Vue 3 前端]
     F -->|/api 代理| B[FastAPI 后端]
-    subgraph AI 服务（OpenAI 兼容接口，.env 可配）
+    subgraph AI["AI 服务（OpenAI 兼容接口，.env 可配）"]
         LLM[LLM 对话]
         E[Embedding]
         R[Rerank]
