@@ -76,6 +76,27 @@ async def lifespan(app: FastAPI):
     logger.info("👋 RAG-KB-QA 服务关闭")
 
 
+# Sentry Agent Tracing（可选）：DSN 为空时零影响；非必要数据采集全部关掉，
+# gen_ai inputs/outputs 仅在合成 demo 数据时开启，不要用真实知识库内容跑演示。
+from app.core.config import get_settings as _get_settings_for_sentry
+
+_sentry_settings = _get_settings_for_sentry()
+if _sentry_settings.SENTRY_DSN:
+    import sentry_sdk
+
+    sentry_sdk.init(
+        dsn=_sentry_settings.SENTRY_DSN,
+        traces_sample_rate=_sentry_settings.SENTRY_TRACES_SAMPLE_RATE,
+        data_collection={
+            "gen_ai": {"inputs": True, "outputs": True},
+            "http_bodies": [],
+            "stack_frame_variables": False,
+            "user_info": False,
+            "database_query_data": False,
+        },
+    )
+    logger.info("Sentry Agent Tracing 已启用")
+
 app = FastAPI(
     title="RAG-KB-QA",
     description="企业级 RAG 知识库问答系统 - 支持知识库管理、智能问答、多用户会话",

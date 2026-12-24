@@ -64,3 +64,6 @@ jieba==0.42.1
 # 测试
 pytest==8.3.3
 pytest-asyncio==0.24.0
+
+# 可观测性：Sentry Agent Tracing（DSN 为空时不启用）
+sentry-sdk==3.1.0

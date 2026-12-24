@@ -114,6 +114,10 @@ class Settings(BaseSettings):
     # 数据库 pgvector 列维度必须与这里保持一致，否则写入会报维度错误
     VECTOR_DIMENSION: int = 1024
 
+    # Sentry 可观测性（可选）：DSN 只在本地 .env 配置，为空时完全不启用
+    SENTRY_DSN: str = ""
+    SENTRY_TRACES_SAMPLE_RATE: float = 1.0
+
     # 文档上传配置
     MAX_UPLOAD_SIZE_MB: int = 50
     UPLOAD_DIR: str = "uploads"

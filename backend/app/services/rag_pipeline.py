@@ -18,7 +18,39 @@ RAG Pipeline 编排器：串联检索、重排序、生成的全流程
     await pipeline.save_cache("什么是年假？", full_answer)  # 完成后保存缓存
 """
 import logging
+import uuid
+from contextlib import contextmanager
 from typing import AsyncIterator, List, Optional
+
+try:
+    import sentry_sdk
+    from sentry_sdk import ai as sentry_ai
+except ImportError:  # 未装 sentry-sdk 时追踪自动降级为无操作
+    sentry_sdk = None
+    sentry_ai = None
+
+
+@contextmanager
+def _trace_span(name: str, operation: str, **attributes):
+    """Sentry 手动 span：未启用 Sentry 时完全无操作，不影响业务逻辑。
+
+    attributes 只放计数/布尔等元数据，绝不放文档内容或用户提问原文。
+    """
+    if sentry_sdk is None or not sentry_sdk.get_client().is_active():
+        yield None
+        return
+    attrs = {
+        "sentry.op": f"gen_ai.{operation}",
+        "gen_ai.operation.name": operation,
+    }
+    attrs.update(attributes)
+    with sentry_sdk.start_span(name=name, attributes=attrs) as span:
+        yield span
+
+
+def _set_span_attribute(span, key, value) -> None:
+    if span is not None:
+        span.set_attribute(key, value)
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.services.cache_service import search_cache, save_to_cache
 from app.services.search_service import hybrid_search
@@ -102,13 +134,18 @@ class RAGPipeline:
         logger.info(f"检索开始: 原始='{question[:50]}...' → 搜索词='{search_query}'")
 
         # 1. 混合检索（使用改写后的查询词）
-        self._search_results = await hybrid_search(
-            query=search_query,
-            db=self.db,
-            vector_top_k=SEARCH_TOP_K,
-            bm25_top_k=SEARCH_TOP_K,
-            fusion_top_k=SEARCH_TOP_K,
-        )
+        with _trace_span(
+            "execute_tool hybrid_search", "execute_tool",
+            **{"gen_ai.tool.name": "hybrid_search"},
+        ) as _span:
+            self._search_results = await hybrid_search(
+                query=search_query,
+                db=self.db,
+                vector_top_k=SEARCH_TOP_K,
+                bm25_top_k=SEARCH_TOP_K,
+                fusion_top_k=SEARCH_TOP_K,
+            )
+            _set_span_attribute(_span, "rag.result_count", len(self._search_results))
 
         if not self._search_results:
             logger.info("未找到相关文档")
@@ -118,20 +155,38 @@ class RAGPipeline:
         logger.info(f"检索到 {len(self._search_results)} 条结果")
 
         # 2. 重排序（失败时降级：直接用检索结果）
-        try:
-            self._reranked = await rerank(
-                query=search_query,
-                documents=self._search_results,
-                top_k=RERANK_TOP_K,
-            )
-            logger.info(f"重排序后保留 {len(self._reranked)} 条")
-        except Exception as e:
-            logger.warning("重排序失败，降级使用原始检索结果：%s", describe_exception(e))
-            self._reranked = self._search_results[:RERANK_TOP_K]
+        with _trace_span(
+            "execute_tool rerank", "execute_tool",
+            **{"gen_ai.tool.name": "rerank"},
+        ) as _span:
+            try:
+                self._reranked = await rerank(
+                    query=search_query,
+                    documents=self._search_results,
+                    top_k=RERANK_TOP_K,
+                )
+                _set_span_attribute(_span, "rag.rerank_fallback", False)
+                logger.info(f"重排序后保留 {len(self._reranked)} 条")
+            except Exception as e:
+                _set_span_attribute(_span, "rag.rerank_fallback", True)
+                _set_span_attribute(_span, "error.type", type(e).__name__)
+                logger.warning("重排序失败，降级使用原始检索结果：%s", describe_exception(e))
+                self._reranked = self._search_results[:RERANK_TOP_K]
+            _set_span_attribute(_span, "rag.result_count", len(self._reranked))
 
         return self._reranked
 
     async def ask(self, question: str) -> dict:
+        """非流式问答入口：包一层 invoke_agent 根 span 后走原实现。"""
+        if sentry_ai is not None and sentry_sdk.get_client().is_active():
+            sentry_ai.set_conversation_id(uuid.uuid4().hex)
+        with _trace_span(
+            "invoke_agent rag_qa", "invoke_agent",
+            **{"gen_ai.agent.name": "rag_qa"},
+        ):
+            return await self._ask_impl(question)
+
+    async def _ask_impl(self, question: str) -> dict:
         """
         非流式问答：输入问题，返回完整回答 + 引用信息
 
@@ -146,7 +201,12 @@ class RAGPipeline:
             }
         """
         # === 阶段6新增：检查语义缓存 ===
-        cached = await search_cache(question)
+        with _trace_span(
+            "execute_tool semantic_cache", "execute_tool",
+            **{"gen_ai.tool.name": "semantic_cache"},
+        ) as _span:
+            cached = await search_cache(question)
+            _set_span_attribute(_span, "rag.cache_hit", bool(cached))
         if cached:
             self._cached = True
             return {
