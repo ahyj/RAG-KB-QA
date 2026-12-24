@@ -64,7 +64,10 @@ async def test_embedding_request_uses_role_config(role_settings, captured):
     call = captured[0]
     assert call.url == ROLE_ENV["EMBEDDING_BASE_URL"]
     assert call.headers["Authorization"] == f"Bearer {ROLE_ENV['EMBEDDING_API_KEY']}"
-    assert call.json["model"] == "emb-x" and call.json["dimensions"] == 3
+    assert call.json["model"] == "emb-x"
+    # embedding 请求不再传 dimensions 参数（部分 embedding 后端不支持该字段），
+    # 维度一致性改由数据库 pgvector 列定义（VECTOR_DIMENSION）保证
+    assert "dimensions" not in call.json
 
 
 async def test_rerank_request_uses_role_config(role_settings, captured):

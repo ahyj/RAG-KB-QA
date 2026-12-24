@@ -115,7 +115,6 @@ async def _embed_batch(texts: List[str]) -> List[List[float]]:
         "input": texts,
         # 显式指定维度，必须与数据库 pgvector 列（VECTOR_DIMENSION）保持一致
         # 注意：qwen3.7-text-embedding-flash 最大只支持 1024 维
-        "dimensions": settings.VECTOR_DIMENSION,
         "encoding_format": "float",
     }
 
